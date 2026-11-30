@@ -110,3 +110,24 @@
   justify-content: center;
   margin-top: 40px;
 }
+
+.articleTile {
+  display: grid;
+  grid-template-rows: 1fr;
+  align-content: start;
+  gap: 8px;
+  height: 100%;
+  min-width: 0;
+}
+
+.articleActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-inline: 4px;
+}
+
+.articleActions > :first-child {
+  margin-inline-end: auto;
+}

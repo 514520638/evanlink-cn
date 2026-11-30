@@ -168,8 +168,26 @@ export const Blog: React.FC = () => {
             <Row gutter={[24, 24]}>
               {articles.filter(article => owner || article.status === 'PUBLISHED' || !article.status).map((article) => (
                 <Col key={article.id ?? article.slug} xs={24} sm={12} lg={8}>
-                  <ArticleCard article={article} tagOptions={tags} />
-                  {owner && <Space style={{ marginTop: 8, justifyContent: 'space-between', width: '100%' }}><Tag color={article.status === 'PUBLISHED' ? 'blue' : undefined}>{article.status === 'PUBLISHED' ? '公开' : article.status === 'DRAFT' ? '草稿' : '隐藏'}</Tag><Popconfirm title={article.status === 'PUBLISHED' ? '隐藏这篇文章？' : '公开这篇文章？'} description={article.status === 'PUBLISHED' ? '访客列表和文章链接都将无法查看，内容保留。' : '所有访客均可查看文章内容。'} onConfirm={() => changeVisibility(article)}><Button size="small" loading={changing === String(article.id)} disabled={changing !== null}>{article.status === 'PUBLISHED' ? '隐藏' : '公开'}</Button></Popconfirm><Button size="small" type="text" onClick={() => navigate(`/editor/${article.slug}`)}>编辑</Button></Space>}
+                  <div className={styles.articleTile}>
+                    <ArticleCard article={article} tagOptions={tags} />
+                    {owner && (
+                      <div className={styles.articleActions}>
+                        <Tag color={article.status === 'PUBLISHED' ? 'blue' : undefined}>
+                          {article.status === 'PUBLISHED' ? '公开' : article.status === 'DRAFT' ? '草稿' : '隐藏'}
+                        </Tag>
+                        <Popconfirm
+                          title={article.status === 'PUBLISHED' ? '隐藏这篇文章？' : '公开这篇文章？'}
+                          description={article.status === 'PUBLISHED' ? '访客列表和文章链接都将无法查看，内容保留。' : '所有访客均可查看文章内容。'}
+                          onConfirm={() => changeVisibility(article)}
+                        >
+                          <Button size="small" loading={changing === String(article.id)} disabled={changing !== null}>
+                            {article.status === 'PUBLISHED' ? '隐藏' : '公开'}
+                          </Button>
+                        </Popconfirm>
+                        <Button size="small" type="text" onClick={() => navigate(`/editor/${article.slug}`)}>编辑</Button>
+                      </div>
+                    )}
+                  </div>
                 </Col>
               ))}
             </Row>
