@@ -8,6 +8,7 @@ const ArticlePage = lazy(() => import('../pages/Article').then(module => ({ defa
 const About = lazy(() => import('../pages/About').then(module => ({ default: module.About })))
 const Editor = lazy(() => import('../pages/Editor').then(module => ({ default: module.Editor })))
 const AdminProfile = lazy(() => import('../pages/AdminProfile').then(module => ({ default: module.AdminProfile })))
+const ImageStudio = lazy(() => import('../pages/ImageStudio').then(module => ({ default: module.ImageStudio })))
 const Album = lazy(() => import('../pages/Album').then(module => ({ default: module.Album })))
 
 export const AppRouter: React.FC = () => {
@@ -23,6 +24,8 @@ export const AppRouter: React.FC = () => {
         <Route path="editor/:slug" element={<Editor />} />
         <Route path="about" element={<About />} />
         <Route path="admin" element={<AdminProfile />} />
+        <Route path="image" element={<ImageStudio />} />
+        <Route path="image-studio" element={<Navigate to="/image" replace />} />
         <Route path="album" element={<Album />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

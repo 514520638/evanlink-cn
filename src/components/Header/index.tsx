@@ -55,6 +55,7 @@ export const Header: React.FC<HeaderProps> = ({ collapsed, onToggleCollapse }) =
   const menuItems = [
     { key: '/', label: t('nav.home') },
     { key: '/blog', label: t('nav.blog') },
+    { key: '/image', label: language === 'zh' ? '影像工作室' : 'Image Studio' },
     { key: '/album', label: t('nav.album') },
     { key: '/about', label: t('nav.about') },
   ]
