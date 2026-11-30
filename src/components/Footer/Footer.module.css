@@ -116,7 +116,7 @@
   color: rgba(255, 255, 255, 0.85);
 }
 
-.linkGroup a {
+.linkGroup :is(a, button) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -126,11 +126,11 @@
   transition: color 0.3s;
 }
 
-[data-theme='dark'] .linkGroup a {
+[data-theme='dark'] .linkGroup :is(a, button) {
   color: rgba(255, 255, 255, 0.65);
 }
 
-.linkGroup a:hover {
+.linkGroup :is(a, button):hover {
   color: #1890ff;
 }
 
@@ -229,4 +229,36 @@
 
 :global([data-theme='dark'] .ant-modal-close-x) {
   color: rgba(255, 255, 255, 0.45) !important;
+}
+
+.linkGroup button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+/* Only the mobile night footer uses the compact layout. */
+@media (max-width: 768px) {
+  :root[data-theme='dark'] .footer {
+    background: #191b20 !important;
+    margin-top: 32px;
+    padding: 28px 20px max(72px, calc(60px + env(safe-area-inset-bottom)));
+    border-color: #34363e;
+  }
+  :root[data-theme='dark'] .footer .top { gap: 22px; padding-bottom: 26px; }
+  :root[data-theme='dark'] .footer .info { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 18px; }
+  :root[data-theme='dark'] .footer .brand { gap: 4px; }
+  :root[data-theme='dark'] .footer .logo { color: #f0eff1; }
+  :root[data-theme='dark'] .footer .slogan { color: #c4c6ce; margin: 0; }
+  :root[data-theme='dark'] .footer .statItem { flex-direction: row; align-items: baseline; gap: 7px; }
+  :root[data-theme='dark'] .footer .statValue { color: #f0eff1; font-size: 18px; }
+  :root[data-theme='dark'] .footer .links { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; padding-top: 18px; border-top: 1px solid #34363e; }
+  :root[data-theme='dark'] .footer .linkGroup { align-items: flex-start; gap: 0; }
+  :root[data-theme='dark'] .footer .linkGroup :is(a, button) { min-height: 36px; color: #c4c6ce; }
+  :root[data-theme='dark'] .footer .bottom { align-items: flex-start; gap: 6px; border: 0; padding-top: 16px; text-align: left; }
+  :root[data-theme='dark'] .footer .bottomLeft { flex-direction: row; justify-content: flex-start; gap: 2px 14px; }
+  :root[data-theme='dark'] .footer :is(.statLabel,.copyright,.powered,.beianText,.beianIcon) { color: #a2a7b3; }
 }

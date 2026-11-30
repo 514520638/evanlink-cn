@@ -201,6 +201,17 @@
 }
 .composer:focus-within, .page .composer:focus-within { border-color: #3497ee; box-shadow: 0 0 0 3px #1890ff16; }
 .composer textarea { padding: 0; font: inherit; font-size: 16px; line-height: 1.65; border: 0; background: transparent; box-shadow: none !important; }
+/* 触屏输入时将焦点统一显示在整个输入区。 */
+@media (pointer: coarse), (max-width: 600px) {
+  .composer:focus-within, .page .composer:focus-within {
+    border-color: var(--accent);
+    box-shadow: none;
+  }
+
+  .composer textarea:focus {
+    outline: none;
+  }
+}
 .composerFooter { margin-top: 4px; }
 .composerFooter .muted { margin: 0; font-size: 11px; color: var(--muted); }
 .composer .sendControl { position: absolute; right: 9px; bottom: 9px; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; font-size: 17px; }
@@ -237,3 +248,18 @@
 
 /* 固定入口独立于页面内容和抽屉推移动画，跟随可视窗口及安全区域。 */
 .launcher { right: calc(var(--launcher-right, 0px) + max(16px, env(safe-area-inset-right))); bottom: calc(var(--launcher-bottom, 0px) + max(16px, env(safe-area-inset-bottom))); max-width: calc(100vw - 32px); }
+
+/* 夜间仅调整聊天画布和输入区，不改变内容、插图或操作按钮的配色。 */
+:global([data-theme='dark']).viewportLock,
+:global([data-theme='dark']) .page { background-color: #141414; }
+:global([data-theme='dark']) .pageInner,
+:global([data-theme='dark']) .pageHeader,
+:global([data-theme='dark']) .timeline { background-color: #191919; }
+:global([data-theme='dark']) .composer {
+  background-color: #262626;
+  border-color: #494949;
+}
+:global([data-theme='dark']) .composer:focus-within {
+  border-color: #898989;
+  box-shadow: none;
+}

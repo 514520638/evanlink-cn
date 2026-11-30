@@ -1,9 +1,9 @@
-import React, { useState } from 'react'
+import { useWechatPreview } from '../../hooks/useWechatPreview'
+import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { Layout, Modal } from 'antd'
-import { GithubOutlined, MailOutlined, WechatOutlined, PhoneOutlined } from '@ant-design/icons'
+import { GithubOutlined, MailOutlined, LoadingOutlined, WechatOutlined, PhoneOutlined } from '@ant-design/icons'
 import styles from './Footer.module.css'
-import { useManagedImage } from '../../hooks/useManagedImage'
 import { useAppSelector } from '../../store/hooks'
 
 const { Footer: AntFooter } = Layout
@@ -12,9 +12,8 @@ export const Footer: React.FC = () => {
   const { t, i18n } = useTranslation()
   const isZh = i18n.language === 'zh'
   const userInfo = useAppSelector((state) => state.userInfo.userInfo)
-  const [wechatModalOpen, setWechatModalOpen] = useState(false)
 
-  const wechatSrc = useManagedImage(userInfo?.wechat, wechatModalOpen)
+  const wechat = useWechatPreview(userInfo?.wechat, isZh)
 
   const currentYear = new Date().getFullYear()
 
@@ -52,9 +51,9 @@ export const Footer: React.FC = () => {
                 </a>
               )}
               {userInfo?.wechat && (
-                <a onClick={() => setWechatModalOpen(true)} style={{ cursor: 'pointer' }}>
-                  <WechatOutlined /> {isZh ? '微信' : 'WeChat'}
-                </a>
+                <button type="button" disabled={wechat.loading} aria-busy={wechat.loading} onClick={wechat.show}>
+                  {wechat.loading ? <LoadingOutlined spin /> : <WechatOutlined />} {isZh ? '微信' : 'WeChat'}
+                </button>
               )}
               <a href={`mailto:${userInfo?.email}`}>
                 <MailOutlined /> Email
@@ -85,15 +84,15 @@ export const Footer: React.FC = () => {
         {/* 微信二维码弹窗 */}
         <Modal
           title={isZh ? '添加微信' : 'Add WeChat'}
-          open={wechatModalOpen}
-          onCancel={() => setWechatModalOpen(false)}
+          open={wechat.open}
+          onCancel={wechat.close}
           footer={null}
           centered
         >
           <div style={{ textAlign: 'center', padding: '20px 0' }}>
-            {userInfo?.wechat ? (
+            {wechat.image ? (
               <img
-                src={wechatSrc}
+                src={wechat.image}
                 alt="WeChat QR Code"
                 style={{ maxWidth: '200px', borderRadius: '8px' }}
               />

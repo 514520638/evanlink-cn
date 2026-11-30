@@ -1,3 +1,4 @@
+import { useChatEntry } from '../../hooks/useChatEntry'
 import { AUTH_EVENT, loginAdmin } from '../../utils/adminAuth'
 import { GuestQuestions } from '../GuestQuestions'
 import { useFloatingLauncher } from '../../hooks/useFloatingLauncher'
@@ -175,7 +176,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     return () => { window.removeEventListener(AUTH_EVENT, changed); window.removeEventListener('storage', storage) }
   }, [])
   useEffect(() => { if (authReload.current && !busy && (open || standalone)) { authReload.current = false; void initialize() } }, [authVersion, busy, open, standalone])
-  const launch = () => { setOpen(true); if (!ready) void initialize() }
+  const launch = useChatEntry(() => { setOpen(true); if (!ready) void initialize() })
 
   async function runStream(run: (onEvent: (event: AgentEvent) => void, signal: AbortSignal) => Promise<void>) {
     const controller = new AbortController()

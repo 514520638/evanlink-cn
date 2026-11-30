@@ -1,3 +1,4 @@
+import { useChatEntry } from '../../hooks/useChatEntry'
 import { Component, lazy, Suspense, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -17,6 +18,7 @@ export default function ChatLauncher() {
   const [active, setActive] = useState(false)
   const ref = useFloatingLauncher(!active)
   const { language } = useLanguage()
-  const button = createPortal(<Button ref={ref} className={styles.launcher} type="primary" size="large" loading={active} icon={<CommentOutlined />} onClick={() => setActive(true)} aria-label="打开 AI 聊天">{language === 'zh' ? '和我聊聊' : 'Chat with me'}</Button>, document.body)
+  const launch = useChatEntry(() => setActive(true))
+  const button = createPortal(<Button ref={ref} className={styles.launcher} type="primary" size="large" loading={active} icon={<CommentOutlined />} onClick={launch} aria-label="打开 AI 聊天">{language === 'zh' ? '和我聊聊' : 'Chat with me'}</Button>, document.body)
   return active ? <LoadBoundary><Suspense fallback={button}><Chat initialOpen /></Suspense></LoadBoundary> : button
 }

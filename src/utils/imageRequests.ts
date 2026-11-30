@@ -67,6 +67,14 @@ async function download(src: string, signal: AbortSignal): Promise<ImageValue> {
   }
   throw new Error('图片加载失败')
 }
+// 解码失败的资源不能继续命中缓存，否则再次点击只会重复显示坏图。
+export function evictImage(src: string) {
+  let key: string
+  try { key = new URL(src, location.href).href } catch { return }
+  const item = cache.get(key)
+  if (item) { cacheBytes -= item.bytes; cache.delete(key) }
+}
+
 export function clearImageCache() {
   cache.clear(); cacheBytes = 0
   for (const entry of pending.values()) entry.controller.abort()

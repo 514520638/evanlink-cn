@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react'
+import { useWechatPreview } from '../../hooks/useWechatPreview'
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Layout, Menu, Button, Space, Dropdown, Avatar, Drawer, Modal, Form, Input, message } from 'antd'
@@ -36,10 +37,9 @@ export const Header: React.FC<HeaderProps> = ({ collapsed, onToggleCollapse }) =
   const { language, toggleLanguage } = useLanguage()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
-  const [wechatModalOpen, setWechatModalOpen] = useState(false)
   const userInfo = useAppSelector((state) => state.userInfo.userInfo)
   const avatarSrc = useManagedImage(userInfo?.avatar)
-  const wechatSrc = useManagedImage(userInfo?.wechat, wechatModalOpen)
+  const wechat = useWechatPreview(userInfo?.wechat, language === 'zh')
 
   // 检测是否为移动端
   useEffect(() => {
@@ -77,6 +77,23 @@ export const Header: React.FC<HeaderProps> = ({ collapsed, onToggleCollapse }) =
         location.pathname === item.key ||
         (item.key !== '/' && location.pathname.startsWith(item.key))
     )?.key || '/'
+
+  const navRef = useRef<HTMLElement>(null)
+  const [indicator, setIndicator] = useState<{ left: number; width: number }>()
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!nav || !active) return
+    const measure = () => {
+      if (!active.offsetWidth) return
+      setIndicator({ left: active.offsetLeft + 12, width: active.offsetWidth - 24 })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(nav)
+    observer.observe(active)
+    return () => observer.disconnect()
+  }, [currentKey, language])
 
   const languageMenu = {
     items: [
@@ -129,17 +146,16 @@ export const Header: React.FC<HeaderProps> = ({ collapsed, onToggleCollapse }) =
             </span>
           </Link>
 
-          <Menu
-            mode="horizontal"
-            selectedKeys={[currentKey]}
-            disabledOverflow
-            items={menuItems.map((item) => ({
-              key: item.key,
-              label: <Link to={item.key}>{item.label}</Link>,
-            }))}
-            className={styles.menu}
-            theme={theme === 'dark' ? 'dark' : 'light'}
-          />
+          <nav ref={navRef} className={styles.menu} aria-label={language === 'zh' ? '主导航' : 'Main navigation'}>
+            {menuItems.map(item => (
+              <Link key={item.key} to={item.key} aria-current={currentKey === item.key ? 'page' : undefined}>
+                {item.label}
+              </Link>
+            ))}
+            {indicator && <span aria-hidden="true" className={styles.navIndicator} style={{
+              width: indicator.width, transform: `translateX(${indicator.left}px)`,
+            }} />}
+          </nav>
         </div>
 
         <div className={styles.rightSection}>
@@ -163,7 +179,8 @@ export const Header: React.FC<HeaderProps> = ({ collapsed, onToggleCollapse }) =
             <Button
               type="text"
               icon={<WechatOutlined />}
-              onClick={() => setWechatModalOpen(true)}
+              loading={wechat.loading} aria-busy={wechat.loading}
+              onClick={wechat.show}
               className={styles.socialLink}
               title="微信"
             />
@@ -212,15 +229,15 @@ export const Header: React.FC<HeaderProps> = ({ collapsed, onToggleCollapse }) =
       {/* 微信二维码弹窗 */}
       <Modal
         title={language === 'zh' ? '添加微信' : 'Add WeChat'}
-        open={wechatModalOpen}
-        onCancel={() => setWechatModalOpen(false)}
+        open={wechat.open}
+        onCancel={wechat.close}
         footer={null}
         centered
       >
         <div style={{ textAlign: 'center', padding: '20px 0' }}>
-          {userInfo?.wechat ? (
+          {wechat.image ? (
             <img
-              src={wechatSrc}
+              src={wechat.image}
               alt="WeChat QR Code"
               style={{ maxWidth: '200px', borderRadius: '8px' }}
             />

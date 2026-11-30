@@ -64,33 +64,28 @@
 }
 
 .menu {
+  position: relative;
+  display: flex;
+  align-items: stretch;
   flex: 0 0 auto;
-  min-width: max-content;
-  border: none !important;
-  background: transparent !important;
+  height: 64px;
+  color: inherit;
+  --nav-accent: #1677db;
 }
-
-.menu :global(.ant-menu-item) {
-  color: rgba(0, 0, 0, 0.85);
+:root[data-theme='dark'] .menu { --nav-accent: #94b6ed; }
+.menu a { display: grid; place-items: center; padding-inline: 16px; color: inherit; text-decoration: none; }
+.menu a:hover, .menu a[aria-current='page'] { color: var(--nav-accent); }
+.navIndicator {
+  position: absolute;
+  left: 0;
+  bottom: 1px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--nav-accent);
+  pointer-events: none;
 }
-
-:root[data-theme='dark'] .menu :global(.ant-menu-item) {
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.menu :global(.ant-menu-item-selected) {
-  color: #1890ff !important;
-}
-
-/* 深色模式下水平菜单样式 */
-:root[data-theme='dark'] .menu :global(.ant-menu-item-selected) {
-  color: #ffffff !important;
-  background: rgba(24, 144, 255, 0.3) !important;
-  border-bottom: 2px solid #1890ff !important;
-}
-
-:root[data-theme='dark'] .menu :global(.ant-menu-item:hover) {
-  color: #40a9ff !important;
+@media (prefers-reduced-motion: no-preference) {
+  .navIndicator { transition: transform 280ms cubic-bezier(.22,.8,.24,1), width 280ms cubic-bezier(.22,.8,.24,1); }
 }
 
 @media (max-width: 768px) {
@@ -173,28 +168,37 @@
   color: #1890ff !important;
 }
 
-/* 深色模式 */
-:root[data-theme='dark'] .mobileDrawer :global(.ant-drawer-header) {
-  background: #141414;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+/* 同一层抽屉表面贯穿标题、列表和底部空白。 */
+:global([data-theme='dark']) .mobileDrawer,
+:global([data-theme='dark']) .mobileDrawer :global(.ant-drawer-header),
+:global([data-theme='dark']) .mobileDrawer :global(.ant-drawer-body) {
+  background: #191b20;
 }
-
-:root[data-theme='dark'] .mobileDrawer :global(.ant-drawer-title) {
-  color: #ffffff;
+:global([data-theme='dark']) .mobileDrawer :global(.ant-drawer-header) {
+  border-bottom-color: #303239;
 }
-
-:root[data-theme='dark'] .mobileDrawer :global(.ant-menu-item) {
-  color: rgba(255, 255, 255, 0.85);
+:global([data-theme='dark']) .mobileDrawer :global(.ant-drawer-title),
+:global([data-theme='dark']) .mobileDrawer :global(.ant-drawer-close) {
+  color: #e9e9ec;
 }
-
-:root[data-theme='dark'] .mobileDrawer :global(.ant-menu-item:hover) {
-  background: rgba(255, 255, 255, 0.1) !important;
-  color: #ffffff !important;
+:global([data-theme='dark']) .mobileDrawer :global(.ant-menu) {
+  padding: 12px;
+  background: transparent;
 }
-
-:root[data-theme='dark'] .mobileDrawer :global(.ant-menu-item-selected) {
-  background: rgba(24, 144, 255, 0.2) !important;
-  color: #40a9ff !important;
+:global([data-theme='dark']) .mobileDrawer :global(.ant-menu-item) {
+  width: 100%;
+  margin-block: 3px;
+  border-radius: 8px;
+  padding-inline: 16px !important;
+  color: #c6c8d0;
+}
+:global([data-theme='dark']) .mobileDrawer :global(.ant-menu-item:hover) {
+  background: #23252d !important;
+}
+:global([data-theme='dark']) .mobileDrawer :global(.ant-menu-item-selected) {
+  color: #edf1fa !important;
+  background: #292d36 !important;
+  box-shadow: inset 3px 0 #94b6ed;
 }
 
 .logo { min-width: 0; }
@@ -214,3 +218,11 @@
 
 .accountButton { border-radius: 9px; }
 @media(max-width:480px) { .accountLabel { display: none; } .accountButton { padding-inline: 9px; } }
+
+/* Mobile browsers paint a tap rectangle even on a transparent link. */
+.menu a, .mobileDrawer :global(.ant-menu-item) {
+  -webkit-tap-highlight-color: transparent;
+}
+.menu a:is(:active, :hover, :focus) { background-color: transparent; }
+.menu a:focus-visible { outline: 2px solid currentColor; outline-offset: -5px; }
+.mobileDrawer :global(.ant-menu-item-active:not(.ant-menu-item-selected)) { background: transparent !important; }

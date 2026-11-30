@@ -1,3 +1,4 @@
+import { useWechatPreview } from '../../hooks/useWechatPreview'
 import React, { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -19,7 +20,7 @@ import {
   GithubOutlined,
   MailOutlined,
   GlobalOutlined,
-  WechatOutlined,
+  LoadingOutlined, WechatOutlined,
   LockOutlined,
   PhoneOutlined,
   UserOutlined,
@@ -49,7 +50,6 @@ interface SkillCategory {
 export const About: React.FC = () => {
   const { t, i18n } = useTranslation()
   const userInfo = useAppSelector((state) => state.userInfo.userInfo)
-  const [wechatModalOpen, setWechatModalOpen] = useState(false)
   const [resumeModalOpen, setResumeModalOpen] = useState(false)
   const [adminLoginModalOpen, setAdminLoginModalOpen] = useState(false)
   const [shareLinkModalOpen, setShareLinkModalOpen] = useState(false)
@@ -63,7 +63,7 @@ export const About: React.FC = () => {
 
   const isZh = i18n.language === 'zh'
   const avatarSrc = useManagedImage(userInfo?.avatar)
-  const wechatSrc = useManagedImage(userInfo?.wechat, wechatModalOpen)
+  const wechat = useWechatPreview(userInfo?.wechat, isZh)
 
   // 请求skills数据
   useEffect(() => {
@@ -269,13 +269,13 @@ export const About: React.FC = () => {
             <Title level={3}>{t('about.contact_title')}</Title>
             <div className={styles.contact}>
               {userInfo?.wechat && (
-                <a
-                  onClick={() => setWechatModalOpen(true)}
+                <button type="button" disabled={wechat.loading} aria-busy={wechat.loading}
+                  onClick={wechat.show}
                   className={styles.contactItem}
-                  style={{ cursor: 'pointer' }}
+                  style={{ cursor: 'pointer', font: 'inherit', background: 'transparent', border: 0 }}
                 >
-                  <WechatOutlined /> {isZh ? '微信' : 'WeChat'}
-                </a>
+                  {wechat.loading ? <LoadingOutlined spin /> : <WechatOutlined />} {isZh ? '微信' : 'WeChat'}
+                </button>
               )}
               <a href={`mailto:${userInfo?.email}`} className={styles.contactItem}>
                 <MailOutlined /> {userInfo?.email}
@@ -344,15 +344,15 @@ export const About: React.FC = () => {
       {/* 微信二维码弹窗 */}
       <Modal
         title={isZh ? '添加微信' : 'Add WeChat'}
-        open={wechatModalOpen}
-        onCancel={() => setWechatModalOpen(false)}
+        open={wechat.open}
+        onCancel={wechat.close}
         footer={null}
         centered
       >
         <div style={{ textAlign: 'center', padding: '20px 0' }}>
-          {userInfo?.wechat ? (
+          {wechat.image ? (
             <img
-              src={wechatSrc}
+              src={wechat.image}
               alt="WeChat QR Code"
               style={{ maxWidth: '200px', borderRadius: '8px' }}
             />
