@@ -290,9 +290,11 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
   const currentName = conversations.find(item => item.conversation_id === conversationId)?.title || tr('当前会话', 'Current chat')
   const manager = <Drawer open={controlsOpen} onClose={closeManager} title={tr('我的会话', 'Conversations')} placement="left" width="min(350px, 92vw)">
     <div className={styles.manager}>
-      <Button type="primary" block icon={<PlusOutlined />} disabled={!ready || busy} onClick={() => void operation(async () => {
+      <Button type="primary" block icon={<PlusOutlined />} disabled={!ready || busy || conversations.length >= 3} onClick={() => void operation(async () => {
+        const latest = (await agentApi.conversations()).items
+        if (latest.length >= 3) { setConversations(latest); return }
         const next = await agentApi.createConversation(); await listAndLoad(next.conversation_id); closeManager()
-      })}>{tr('开始新会话', 'New conversation')}</Button>
+      })}>{conversations.length >= 3 ? tr('已达 3 个会话，请先删除一个', 'Delete a chat to start another') : tr('开始新会话', 'New conversation')}</Button>
       {error && <Alert type="error" showIcon message={error} />}
       <div className={styles.chatList}>
         {conversations.map((item, index) => <button type="button" key={item.conversation_id} disabled={busy}
@@ -433,7 +435,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
           finally { setPreparingImage(false) }
         }} />
         <Input.TextArea aria-label={tr('输入消息', 'Message')} placeholder={pending ? tr('请先处理待确认事项', 'Please review the pending changes') : tr('问问我的经历、项目，或聊点别的…', 'Ask about my experience, projects, or anything else…')}
-          autoSize={{ minRows: 1, maxRows: 5 }} maxLength={12000} value={text} disabled={!ready || busy || serverRunning || !!pending} onChange={event => setText(event.target.value)}
+          autoSize={{ minRows: 1, maxRows: 5 }} value={text} disabled={!ready || busy || serverRunning || !!pending} onChange={event => setText(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && !window.matchMedia('(pointer: coarse)').matches && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); send() } }} />
         <div className={styles.composerFooter}><Button type="text" icon={<PictureOutlined />} aria-label="上传图片" title="上传图片" loading={preparingImage} disabled={!ready || busy || serverRunning || !!pending} onClick={() => fileInput.current?.click()} />
           <span className={styles.muted}><span className={styles.desktopHint}>{tr('Enter 发送 · Shift+Enter 换行', 'Enter to send · Shift+Enter for a new line')}</span><span className={styles.touchHint}>{tr('回车换行', 'Return for a new line')}</span></span>

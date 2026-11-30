@@ -25,6 +25,7 @@ export const AppRouter: React.FC = () => {
         <Route path="admin" element={<AdminProfile />} />
         <Route path="album" element={<Album />} />
       </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes></Suspense>
   )
 }

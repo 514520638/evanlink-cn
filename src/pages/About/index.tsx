@@ -87,7 +87,7 @@ export const About: React.FC = () => {
 
   const getResumeShareToken = () => {
     const params = new URLSearchParams(window.location.search)
-    return params.get('resumeToken') || params.get('resume_token') || ''
+    return new URLSearchParams(window.location.hash.slice(1)).get('resumeToken') || params.get('resumeToken') || params.get('resume_token') || ''
   }
 
   const openResumeWithShareToken = async (token: string) => {
@@ -100,7 +100,7 @@ export const About: React.FC = () => {
       })
       const data = await response.json()
       if (data.success && data.resumeUrl) {
-        window.open(data.resumeUrl, '_blank')
+        window.open(data.resumeUrl, '_blank', 'noopener,noreferrer')
         return true
       }
       message.error(data.message || (isZh ? '分享链接已失效' : 'Share link expired'))
@@ -127,7 +127,7 @@ export const About: React.FC = () => {
 
       const data = await response.json()
       if (data.success && data.resumeUrl) {
-        window.open(data.resumeUrl, '_blank')
+        window.open(data.resumeUrl, '_blank', 'noopener,noreferrer')
         return true
       }
       return false
@@ -176,7 +176,7 @@ export const About: React.FC = () => {
         setLoading(false)
         setResumeModalOpen(false)
         resumeForm.resetFields()
-        window.open(data.resumeUrl, '_blank')
+        window.open(data.resumeUrl, '_blank', 'noopener,noreferrer')
       } else {
         // 验证失败
         message.error(data.message || (isZh ? '验证失败' : 'Verification failed'))
@@ -210,7 +210,7 @@ export const About: React.FC = () => {
       url.pathname = '/about'
       url.search = ''
       url.hash = ''
-      url.searchParams.set('resumeToken', data.token)
+      url.hash = new URLSearchParams({ resumeToken: data.token }).toString()
       const nextShareLink = url.toString()
       setShareLink(nextShareLink)
 

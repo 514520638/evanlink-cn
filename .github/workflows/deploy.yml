@@ -18,12 +18,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Check credential hygiene
+        run: python3 scripts/check_secrets.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Check public artifacts
+        run: python3 scripts/check_secrets.py dist public
       - uses: actions/upload-artifact@v4
         with:
           name: frontend-dist
