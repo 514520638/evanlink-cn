@@ -35,7 +35,7 @@ export function ImageStudio(){
   const [edit,mode]=useState(false),[prompt,describe]=useState(''),[model,selectModel]=useState('MiniMax-H3-Image')
   const [custom,setCustom]=useState(false),[size,setSize]=useState('1536x1024'),[ratio,setRatio]=useState('1:1'),[area,setArea]=useState('1K')
   const [format,setFormat]=useState('jpeg'),[quality,setQuality]=useState(95),[count,setCount]=useState(1)
-  const [enhance,setEnhance]=useState(true),[watermark,setWatermark]=useState(false),[stream,setStream]=useState(false),[delivery,setDelivery]=useState('url')
+  const [enhance,setEnhance]=useState(true),[watermark,setWatermark]=useState(false),[stream,setStream]=useState(false),[delivery,setDelivery]=useState('b64_json')
   const [refs,setRefs]=useState<RefImage[]>([]),[address,setAddress]=useState('')
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[frames,setFrames]=useState<Frame[]>([]),[index,select]=useState(0)
   const [framing,setFraming]=useState<Framing>('ratio')
@@ -123,13 +123,20 @@ export function ImageStudio(){
   const links=useRef(new WeakMap<Frame,string>())
   const [manualLink,setManualLink]=useState<{frame:Frame;url:string}>()
   async function resultFile(){
-      const response = owner && frame.url
-        ? await fetch('/api/image-studio/source', {
-            method: 'POST', credentials: 'include',
-            headers: { 'Content-Type': 'application/json', 'X-Studio-Request': '1' },
-            body: JSON.stringify({ url: frame.url }), signal: AbortSignal.timeout(70000),
-          })
-        : await fetch(src,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(60000)})
+      const direct = () => fetch(src,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(60000)})
+      let response: Response
+      if(frame.url && owner){
+        response=await fetch('/api/image-studio/source', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-Request': '1' },
+          body: JSON.stringify({ url: frame.url }), signal: AbortSignal.timeout(70000),
+        })
+        if(!response.ok){
+          // 原图 CDN 允许跨域时，即便代理无法取图也可以直接保存。
+          const alternative=await direct().catch(()=>undefined)
+          if(alternative?.ok)response=alternative
+        }
+      }else response=await direct()
       if(!response.ok){
         const error = await response.json().catch(()=>({}))
         throw Error(error.message || '无法读取原图')
@@ -178,8 +185,8 @@ export function ImageStudio(){
       link.download='studio-'+(index+1)+(frame.turns?'-rotated':'')+'.'+extension
       document.body.appendChild(link)
       try { link.click() } finally { link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60000) }
-    } catch {
-      setDownloadError('下载失败。若原图仍可打开，请在原图页面保存；临时链接可能已过期。')
+    } catch (failure) {
+      setDownloadError(failure instanceof Error ? '下载失败：'+failure.message : '下载失败，请打开原图保存。')
     } finally {setDownloading(false)}
   }
   const [rotating,setRotating]=useState(false)
