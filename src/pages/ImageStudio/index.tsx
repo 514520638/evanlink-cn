@@ -1,4 +1,6 @@
-import { Select } from 'antd'
+import { useBlogAuth } from '../../hooks/useBlogAuth'
+import { uploadAlbumPhoto } from '../../api/album'
+import { message, Select } from 'antd'
 import { useRef, useState, type FormEvent } from 'react'
 import { prepareReference } from './referenceImage'
 import { rotatePixels } from './rotation'
@@ -14,15 +16,22 @@ const recipes = [
   ['电影剧照','雨后北京街头的蓝调时刻，一辆自行车靠在胡同墙边，35mm 电影镜头，温暖的窗光，无文字。'],
   ['封面海报','为独立电子音乐专辑创作封面，银色金属雕塑在钴蓝空间中悬浮，强烈留白，无文字。'],
 ]
-const portraitRecipes = [
+const editRecipes = [
   ['专业单反','将我上传的照片改成专业单反相机拍摄的肖像照。保持我的脸部、五官、肤色、发型和身份特征自然可识别。将我放在【位置】，配以逼真光影、自然肤质、浅景深、柔和背景虚化和专业镜头感。让它看起来像真摄影师拍的，而不是AI生成。'],
   ['电影大片','把我的照片变成专业电影级大片。用戏剧感光影、自然阴影、浅景深、柔和虚化和电影构图。保持脸部特征一致，肤质逼真，衣着细节丰富，色彩分级专业。最终看起来像高端电影摄影棚的真实作品。'],
   ['生活方式','将我的照片变成适合高端账号的生活方式大片。放在【奢侈地点】，穿着【服装搭配】，配以精致光影、逼真环境细节、自然姿态和专业构图。让它看起来高级精致，而不是过度修饰的生硬感。'],
   ['目的地旅拍','把我的照片变成在【目的地】拍的专业旅拍。保持脸部和身份一致，自然融入环境。真实匹配光影、阴影、视角、天气、服装和背景。用专业旅拍构图、逼真景深、自然色彩和柔和背景虚化。'],
   ['职业肖像','把我的照片变成LinkedIn或企业网站用的专业肖像。保持脸部、五官、肤色、发型和身份特征自然可识别。用专业清爽光影、逼真肤质、自然表情、柔和背景虚化和精细五官。看起来像专业摄影师用高端相机拍的。'],
   ['黄金时刻','把我的照片变成黄金时段拍摄的专业作品。保持脸部、五官、肤色、发型和身份自然可识别，放在【地点】，配以温暖自然阳光、逼真阴影、柔和光晕和自然色彩。让光影和视角真实匹配场景，看起来像专业摄影师的真实作品，不是AI生成。'],
+  ['冷青蓝浓雾','严格保留原图主体、构图、图像画幅、机位、透视及物体关系，重构为冷青蓝浓雾电影氛围。让高密度雾气依据空间深度和遮挡自然分层，远景逐级消隐，轮廓、色彩与微反差随距离衰减。开阔透光区呈明亮冰青白、浅蓝白，中距离雾层呈浓郁青蓝、松石青，近景遮挡及非重点区域主动压入连续深青黑暗场，独立保护必要轮廓与原有少量灯光。亮雾柔和扩散，暗区保持深沉，青蓝中间调具有饱满色彩密度；雾层局部厚薄变化，形成自然明暗梯度与空间包裹感。保留近景结构及原有景深，远景柔散。避免均匀蓝色滤镜、全图乳白雾、灰蓝脏影、硬质光束、颗粒、地面反射、随机亮斑、新增物体及改变构图。'],
 ]
 export function ImageStudio(){
+  const [toast, toastHolder] = message.useMessage({
+    top: 'max(env(safe-area-inset-top), 28dvh)',
+    duration: 4,
+    maxCount: 1,
+    getContainer: () => document.body,
+  })
   const [edit,mode]=useState(false),[prompt,describe]=useState(''),[model,selectModel]=useState('MiniMax-H3-Image')
   const [custom,setCustom]=useState(false),[size,setSize]=useState('1536x1024'),[ratio,setRatio]=useState('1:1'),[area,setArea]=useState('1K')
   const [format,setFormat]=useState('jpeg'),[quality,setQuality]=useState(95),[count,setCount]=useState(1)
@@ -80,6 +89,7 @@ export function ImageStudio(){
       const body={model,prompt:prompt.trim(),n:count,...(matched?.size?{size:matched.size}:custom?{size}:{aspect_ratio:ratio,area}),output_format:format,
         response_format:delivery,stream,aigc_watermark:watermark,...(format==='png'?{}:{output_compression:quality}),
         ...(edit?{images:refs.map(({image_url})=>({image_url}))}:{disable_prompt_enhanced:!enhance})}
+      if (edit) void toast.info({ className: 'studio-toast', key: 'studio-edit-start', content: '轻点～生图太烧token啦！' })
       const response=await fetch('/api/image-studio',{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Request':'1'},body:JSON.stringify(body)})
       if(!response.ok){const d=await response.json().catch(()=>({}));throw Error(d.message||'生成失败，请核对服务配置或参考图大小')}
       select(0)
@@ -106,16 +116,53 @@ export function ImageStudio(){
   const frame=frames[index],src=frame?.url||(frame?.b64_json?'data:image/'+(frame.output_format||format)+';base64,'+frame.b64_json:'')
   const [downloading,setDownloading]=useState(false)
   const [downloadError,setDownloadError]=useState('')
-  async function downloadImage(){
-    if(!src || downloading)return
-    setDownloading(true)
-    setDownloadError('')
-    try {
+  const { owner, checking } = useBlogAuth()
+  const [action,setAction]=useState<'share'|'album'|null>(null)
+  const actionLock=useRef(false)
+  const saved=useRef(new WeakSet<Frame>())
+  const links=useRef(new WeakMap<Frame,string>())
+  const [manualLink,setManualLink]=useState<{frame:Frame;url:string}>()
+  async function resultFile(){
       const response=await fetch(src,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(60000)})
       if(!response.ok)throw Error('无法读取原图')
       const blob=await response.blob()
       if(!blob.size || /^(text\/|application\/json)/i.test(blob.type))throw Error('原图不可用')
       const extension=({ 'image/png':'png','image/jpeg':'jpg','image/webp':'webp' } as Record<string,string>)[blob.type] || frame.output_format || 'jpeg'
+      return {blob,extension}
+  }
+  async function resultAction(kind:'share'|'album'){
+    if(!frame || compare || actionLock.current || (kind==='album' && (!owner || saved.current.has(frame))))return
+    actionLock.current=true
+    setAction(kind)
+    try {
+      if(kind==='album'){
+        const {blob,extension}=await resultFile()
+        const file=new File([blob], 'studio-'+crypto.randomUUID()+'.'+extension,{type:blob.type})
+        await uploadAlbumPhoto({files:[file],title:'影像工作室作品'})
+        saved.current.add(frame)
+        void toast.success({ className: 'studio-toast', content: '已存入博客相册' })
+      }else{
+        let link=frame.url || links.current.get(frame)
+        if(!link){
+          const {blob}=await resultFile()
+          const response=await fetch('/api/image-studio/shares',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Studio-Request':'1'},body:blob})
+          if(!response.ok)throw Error(response.status===413?'图片超过 12 MB，暂时无法创建分享链接':'暂时无法创建分享链接，请稍后再试')
+          const data=await response.json()
+          link=new URL(data.url,location.origin).href
+          links.current.set(frame,link)
+        }
+        try{await navigator.clipboard.writeText(link);void toast.success({ className: 'studio-toast', content: '图片链接已复制，临时链接最长有效 24 小时' })}
+        catch{setManualLink({frame,url:link})}
+      }
+    }catch(e){void toast.error({ className: 'studio-toast', content: e instanceof Error?e.message:'操作失败，请重试' })}
+    finally{actionLock.current=false;setAction(null)}
+  }
+  async function downloadImage(){
+    if(!src || downloading)return
+    setDownloading(true)
+    setDownloadError('')
+    try {
+      const {blob,extension}=await resultFile()
       const url=URL.createObjectURL(blob)
       const link=document.createElement('a')
       link.href=url
@@ -164,7 +211,8 @@ export function ImageStudio(){
     }finally{lock.current=false;setRotating(false)}
   }
   return <main className="h3-studio">
-    <header className="h3-head"><h1>影像工作室</h1><div className="h3-tabs">{['文字生图','参考图编辑'].map((x,i)=><button disabled={disabled} type="button" key={x} aria-pressed={edit===!!i} onClick={()=>{if(edit===!!i)return;mode(!!i);setFrames([]);select(0);setCompare(false);setError('')}}>{i?<SlidersOutlined/>:<PictureOutlined/>} {x}</button>)}</div></header>
+    {toastHolder}
+    <header className="h3-head"><h1>影像工作室</h1><div className="h3-tabs">{['AI生图','AI修图'].map((x,i)=><button disabled={disabled} type="button" key={x} aria-pressed={edit===!!i} onClick={()=>{if(edit===!!i)return;mode(!!i);setFrames([]);select(0);setCompare(false);setError('')}}>{i?<SlidersOutlined/>:<PictureOutlined/>} {x}</button>)}</div></header>
     <div className="h3-layout"><section className="h3-work" aria-label="图片预览">
       <div className={'h3-stage'+(busy?' working':'')} aria-busy={busy}
         onDragOver={e=>{if(edit)e.preventDefault()}} onDrop={e=>{e.preventDefault();if(edit&&!disabled)void upload(Array.from(e.dataTransfer.files))}}>
@@ -185,7 +233,12 @@ export function ImageStudio(){
         <button className="h3-download" type="button" disabled={downloading||rotating||compare} onClick={downloadImage}>
           <DownloadOutlined/> {downloading?'下载中…':'下载图片'}
         </button>
+        <button type="button" disabled={!!action||disabled||compare} onClick={()=>void resultAction('share')}>{action==='share'?'准备中…':'分享链接'}</button>
+        {!checking && owner && <button type="button" disabled={!!action||disabled||compare||saved.current.has(frame)} onClick={()=>void resultAction('album')}>
+          {saved.current.has(frame)?'已存入相册':action==='album'?'上传中…':'存入公开相册'}
+        </button>}
       </>}</div>
+      {manualLink && manualLink.frame===frame && <label>复制图片链接（最长 24 小时）<input readOnly value={manualLink.url} onFocus={e=>e.target.select()}/></label>}
       {src&&downloadError&&<p role="alert">{downloadError}</p>}
       {frames.length>1&&<div className="h3-strip">{frames.map((_,i)=><button key={i} aria-pressed={index===i} onClick={()=>select(i)}>第 {i+1} 张</button>)}</div>}
       {frame?.revised_prompt&&<details><summary>查看模型增强后的描述</summary><p>{frame.revised_prompt}</p></details>}
@@ -204,12 +257,12 @@ export function ImageStudio(){
           aria-label="提示词预设"
           disabled={disabled}
           virtual={false}
-          value={portraitRecipes.find(([, text]) => text === prompt)?.[0] ?? ''}
-          options={[{ value: '', label: '无' }, ...portraitRecipes.map(([name]) => ({ value: name, label: name }))]}
+          value={editRecipes.find(([, text]) => text === prompt)?.[0] ?? ''}
+          options={[{ value: '', label: '无' }, ...editRecipes.map(([name]) => ({ value: name, label: name }))]}
           onChange={name => {
-            const recipe = portraitRecipes.find(([title]) => title === name)
+            const recipe = editRecipes.find(([title]) => title === name)
             if (recipe) describe(recipe[1])
-            else if (portraitRecipes.some(([, text]) => text === prompt)) describe('')
+            else if (editRecipes.some(([, text]) => text === prompt)) describe('')
           }}
         />
       </div>}
