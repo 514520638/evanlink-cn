@@ -123,8 +123,17 @@ export function ImageStudio(){
   const links=useRef(new WeakMap<Frame,string>())
   const [manualLink,setManualLink]=useState<{frame:Frame;url:string}>()
   async function resultFile(){
-      const response=await fetch(src,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(60000)})
-      if(!response.ok)throw Error('无法读取原图')
+      const response = owner && frame.url
+        ? await fetch('/api/image-studio/source', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json', 'X-Studio-Request': '1' },
+            body: JSON.stringify({ url: frame.url }), signal: AbortSignal.timeout(70000),
+          })
+        : await fetch(src,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(60000)})
+      if(!response.ok){
+        const error = await response.json().catch(()=>({}))
+        throw Error(error.message || '无法读取原图')
+      }
       const blob=await response.blob()
       if(!blob.size || /^(text\/|application\/json)/i.test(blob.type))throw Error('原图不可用')
       const extension=({ 'image/png':'png','image/jpeg':'jpg','image/webp':'webp' } as Record<string,string>)[blob.type] || frame.output_format || 'jpeg'
