@@ -4,6 +4,9 @@ import path from 'path'
 
 export default defineConfig({
   plugins: [react()],
+  optimizeDeps: {
+    include: ['antd-mobile/es/components/date-picker', 'antd-mobile/es/components/toast'],
+  },
   server: {
     host: '127.0.0.1',
     port: 8081,

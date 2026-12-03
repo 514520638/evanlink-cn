@@ -1,0 +1,155 @@
+.overlay {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    // 像素单位由 useShareLayout 计算；默认值保证旧 WebView 首帧也有完整尺寸。
+    --share-unit: 44PX;
+    --share-font-factor: 1;
+    position: fixed;
+    top: 0; right: 0; bottom: 0; left: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    background: rgba(0, 0, 0, .38);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14PX;
+    font-size: var(--share-font-0-32, 14.08PX);
+    line-height: 1.5;
+    color: #333;
+    * { box-sizing: border-box; }
+}
+.sheet {
+    position: relative;
+    width: calc(100% - var(--share-size-0-96, 42.24PX));
+    max-width: 330PX;
+    max-width: var(--share-sheet-width, 330PX);
+    max-height: 90vh;
+    max-height: var(--share-sheet-height, 90vh);
+    margin: 0 20PX 10PX;
+    margin: 0 var(--share-size-0-48, 21.12PX) calc(var(--share-size-0-24, 10.56PX) + env(safe-area-inset-bottom, 0PX));
+    padding: 12PX 16PX 21PX;
+    padding: var(--share-size-0-28, 12.32PX) var(--share-size-0-36, 15.84PX) var(--share-size-0-48, 21.12PX);
+    border-radius: var(--share-size-0-36, 15.84PX);
+    background: #fff;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    outline: none;
+    animation: sheet-enter 220ms cubic-bezier(.16, 1, .3, 1) backwards;
+}
+.previewArea { flex: 1 1 auto; min-height: 0; width: 100%; height: auto; padding: var(--share-size-0-48, 21.12PX); display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.posterMode {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: rgba(0, 0, 0, .82);
+}
+.preview {
+    -webkit-touch-callout: default;
+    -webkit-user-select: auto;
+    user-select: auto;
+    display: block;
+    max-width: 70vw;
+    max-width: var(--share-preview-width, 70vw);
+    max-height: 58vh;
+    max-height: var(--share-preview-height, 58vh);
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    pointer-events: auto;
+    animation: poster-enter 260ms cubic-bezier(.16, 1, .3, 1) backwards;
+}
+.posterSheet {
+    flex: 0 0 auto;
+    align-self: center;
+    width: 100%;
+    max-width: 330PX;
+    max-width: var(--share-sheet-width, 330PX);
+    min-height: var(--share-size-3-6, 158.4PX);
+    margin: 0;
+    padding: 18PX 21PX 28PX;
+    padding: var(--share-size-0-4, 17.6PX) var(--share-size-0-48, 21.12PX) calc(var(--share-size-0-64, 28.16PX) + env(safe-area-inset-bottom, 0PX));
+    border-radius: var(--share-size-0-4, 17.6PX) var(--share-size-0-4, 17.6PX) 0 0;
+    animation-delay: 160ms;
+    .title { padding: 0 var(--share-size-0-72, 31.68PX); margin-bottom: var(--share-size-0-48, 21.12PX); }
+    .actions { max-width: var(--share-size-8-4, 369.6PX); margin: 0 auto; }
+    .close {
+        top: 9PX;
+        right: 11PX;
+        width: 39PX;
+        height: 39PX;
+        display: flex; align-items: center; justify-content: center;
+        top: var(--share-size-0-2, 8.8PX);
+        right: var(--share-size-0-24, 10.56PX);
+        width: var(--share-size-0-88, 38.72PX);
+        height: var(--share-size-0-88, 38.72PX);
+        margin: 0;
+        clip: auto;
+        background: transparent;
+        color: #333;
+        font-size: 24PX;
+        font-size: var(--share-font-0-56, 24.64PX);
+        line-height: 1;
+        cursor: pointer;
+    }
+}
+.iconImage { display: block; width: 100%; height: 100%; max-width: 48PX; max-height: 48PX; object-fit: contain; }
+.title { margin: 0 0 var(--share-size-0-4, 17.6PX); font-size: 14PX; font-size: var(--share-font-0-32, 14.08PX); line-height: 1.5; font-weight: 600; text-align: center; }
+.actions { display: flex; flex-wrap: nowrap; }
+.action + .action { margin-left: var(--share-size-0-12, 5.28PX); }
+.action {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    &:disabled { opacity: .5; cursor: default; }
+    &:focus-visible { outline: var(--share-size-0-04, 1.76PX) solid #2d94ff; outline-offset: var(--share-size-0-08, 3.52PX); border-radius: var(--share-size-0-12, 5.28PX); }
+    &:active:not(:disabled) .icon { transform: scale(.95); }
+}
+.icon { display: flex; align-items: center; justify-content: center; flex: none; width: 42PX; height: 42PX; max-width: 48PX; max-height: 48PX; width: var(--share-size-0-96, 42.24PX); height: var(--share-size-0-96, 42.24PX); border-radius: 50%; svg { display: block; width: var(--share-size-0-6, 26.4PX); height: var(--share-size-0-6, 26.4PX); } }
+.label { margin-top: var(--share-size-0-16, 7.04PX); font-size: 11PX; font-size: var(--share-font-0-24, 10.56PX); line-height: 1.5; white-space: nowrap; }
+.message { margin: var(--share-size-0-36, 15.84PX) 0 0; font-size: var(--share-font-0-26, 11.44PX); line-height: 1.6; text-align: center; color: #555; }
+.close { position: absolute; width: var(--share-size-0-02, 0.88PX); height: var(--share-size-0-02, 0.88PX); margin: var(--share-size--0-02, -0.88PX); padding: 0; overflow: hidden; clip: rect(0,0,0,0); border: 0; &:focus-visible { top: var(--share-size-0-04, 1.76PX); right: var(--share-size-0-04, 1.76PX); width: var(--share-size-0-88, 38.72PX); height: var(--share-size-0-72, 31.68PX); margin: 0; clip: auto; background: #fff; color: #333; outline: var(--share-size-0-04, 1.76PX) solid #2d94ff; border-radius: var(--share-size-0-12, 5.28PX); } }
+@keyframes poster-enter { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+@keyframes sheet-enter { from { opacity: 0; transform: translateY(var(--share-size-0-48, 21.12PX)); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sheet, .preview { animation: none; } .action:active:not(:disabled) .icon { transform: none; } }
+
+.previewOnly {
+    .previewArea { flex-direction: column; }
+    .preview { flex: 0 1 auto; min-height: 0; }
+    .close.previewClose {
+        position: static;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 44PX;
+        height: 44PX;
+        margin: var(--share-size-0-48, 21.12PX) 0 0;
+        padding: 0;
+        clip: auto;
+        border: 1PX solid rgba(255, 242, 221, .3);
+        border-radius: 50%;
+        background: rgba(30, 24, 20, .94);
+        color: #fff5e8;
+        box-shadow: 0 4PX 14PX rgba(0, 0, 0, .24);
+        line-height: 1;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        svg { display: block; width: 18PX; height: 18PX; flex: none; }
+        &:active { background: #40342a; }
+        &:focus-visible { outline: 2PX solid #ffe0a8; outline-offset: 4PX; }
+    }
+
+    .preview { max-height: 80vh; max-height: var(--share-preview-height, 80vh); }
+    .sheet { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; max-width: none !important; max-height: none; min-height: 0; margin: 0; padding: 0; background: transparent; border-radius: 0; pointer-events: none; animation: none; overflow: visible; }
+    .title, .actions, .message { display: none; }
+    .close { pointer-events: auto; color: #fff; background: rgba(0, 0, 0, .3); border-radius: 50%; }
+}

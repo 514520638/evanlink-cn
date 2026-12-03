@@ -1,0 +1,56 @@
+// 本地提供的完整字体转换为 WOFF，只有实际使用的字重才会下载。
+@font-face {
+    font-family: 'FZLanTingHeiS';
+    src: url('./fz-lanting-regular.woff') format('woff');
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'FZLanTingHeiS';
+    src: url('./fz-lanting-medium.woff') format('woff');
+    font-style: normal;
+    font-weight: 900;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'FZLanTingHeiS';
+    src: url('./fz-lanting-medium.woff') format('woff');
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'FZLanTingHeiS';
+    src: url('./fz-lanting-medium.woff') format('woff');
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'DingTalkJinBu';
+    src: url('./dingtalk-jinbu.woff') format('woff');
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+}
+
+// 第四至第八幕文案：用户提供的“年度报告字体修改”原字体。
+@font-face {
+    font-family: 'AnnualReportZhengHei';
+    src: url('./fz-zhenghei-regular.woff') format('woff');
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'AnnualReportZhengHei';
+    src: url('./fz-zhenghei-bold.woff') format('woff');
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+}
