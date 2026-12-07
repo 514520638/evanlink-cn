@@ -114,7 +114,7 @@ async function stream(path: string, body: unknown, onEvent: (event: AgentEvent) 
 }
 
 export const agentApi = {
-  profiles: async (offset = 0): Promise<{ items: ProfileEntry[]; has_more: boolean }> => (await request(`/profiles?offset=${offset}&limit=20`)).json(),
+  profiles: async (offset = 0, visibility?: ProfileInput['visibility'], query = ''): Promise<{ items: ProfileEntry[]; has_more: boolean }> => (await request(`/profiles?offset=${offset}&limit=20${query ? '&q='+encodeURIComponent(query) : ''}${visibility ? `&visibility=${visibility}` : ''}`)).json(),
   saveProfile: async (data: ProfileInput, id?: string): Promise<ProfileEntry> => (await request(id ? `/profiles/${encodeURIComponent(id)}` : '/profiles', id ? 'PATCH' : 'POST', data)).json(),
   deleteProfile: async (id: string) => { await request(`/profiles/${encodeURIComponent(id)}`, 'DELETE') },
   uploadImage: async (id: string, image: Blob): Promise<{ id: string; url: string }> => {
@@ -133,8 +133,8 @@ export const agentApi = {
   conversation: async (id: string): Promise<Conversation> => (await request(`/conversations/${encodeURIComponent(id)}`)).json(),
   clear: async (id: string) => { await request(`/conversations/${encodeURIComponent(id)}/messages`, 'DELETE') },
   deleteConversation: async (id: string) => { await request(`/conversations/${encodeURIComponent(id)}`, 'DELETE') },
-  send: (id: string, message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, imageId?: string) =>
-    stream(`/conversations/${encodeURIComponent(id)}/messages`, { message, image_id: imageId }, onEvent, signal),
+  send: (id: string, message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, imageId?: string, archiveId?: string, temporaryDocument?:string) =>
+    stream(`/conversations/${encodeURIComponent(id)}/messages`, { message, image_id: imageId, archive_id: archiveId, temporary_document:temporaryDocument }, onEvent, signal),
   review: (id: string, approvalId: string, decisions: ApprovalDecision[], onEvent: (event: AgentEvent) => void, signal?: AbortSignal) =>
     stream(`/conversations/${encodeURIComponent(id)}/approvals/${encodeURIComponent(approvalId)}`, { decisions }, onEvent, signal),
   saveReviewDraft: async (id: string, approvalId: string, decisions: ApprovalDecision[]) => {

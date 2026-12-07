@@ -4,8 +4,8 @@ import { GuestQuestions } from '../GuestQuestions'
 import { useFloatingLauncher } from '../../hooks/useFloatingLauncher'
 import { createPortal } from 'react-dom'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Checkbox, Collapse, Drawer, Input, Popconfirm, Select, Spin, Tag } from 'antd'
-import { PictureOutlined, EditOutlined, DeleteOutlined, ControlOutlined, GlobalOutlined, ArrowLeftOutlined, CommentOutlined, LoginOutlined, LogoutOutlined, PlusOutlined, ReloadOutlined, SendOutlined, StopOutlined } from '@ant-design/icons'
+import { Alert, Button, Checkbox, Collapse, Drawer, Input, Dropdown, Modal, Select, Spin, Tag } from 'antd'
+import { ArrowDownOutlined, FullscreenOutlined, MoreOutlined, FileTextOutlined, PictureOutlined, EditOutlined, DeleteOutlined, GlobalOutlined, ArrowLeftOutlined, CommentOutlined, LoginOutlined, LogoutOutlined, PlusOutlined, ReloadOutlined, SendOutlined, StopOutlined } from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { agentApi, AgentApiError, type AgentEvent, type AgentRole, type PendingApproval } from '../../api/agent'
@@ -14,7 +14,9 @@ import styles from './AgentChat.module.css'
 import { combined, draftsFromPending, toDecisions, type Draft } from './approval'
 import { revealStream } from './revealStream'
 import { prepareImage, ChatImage, UserContent } from './images'
-import KnowledgePanel from './KnowledgePanel'
+import { wantsArchive } from './archiveIntent'
+import { formats } from './PolicyPanel'
+import LibraryDrawer from './LibraryDrawer'
 
 type Message = { id: string; role: 'user' | 'assistant'; content: string; deltaEnds?: number[] }
 const STORAGE = 'evan-agent-conversation'
@@ -37,16 +39,22 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
   const { language } = useLanguage()
   const tr = (zh: string, en: string) => language === 'zh' ? zh : en
   const [open, setOpen] = useState(standalone || initialOpen)
-  const [knowledgeOpen, setKnowledgeOpen] = useState(false)
+  const documentInput=useRef<HTMLInputElement>(null)
+  const [documentFile,setDocumentFile]=useState<File>()
+  const [pendingFile,setPendingFile]=useState<{file:File;message:string}>()
+  const [library,setLibrary]=useState<'knowledge'|'archives'|null>(null)
   const knowledgeExpired = useCallback(() => {
-    setKnowledgeOpen(false); setRole('guest'); setReady(false)
+    setLibrary(null); setRole('guest'); setReady(false)
     setMessages([]); setPending(null); setDrafts([])
     setError('本人登录已失效，请重新登录后管理资料。')
   }, [])
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
   const [controlsOpen, setControlsOpen] = useState(false)
-  const [renaming, setRenaming] = useState(false)
+  const [renaming, setRenaming] = useState('')
+  const [dialogs, dialogHolder] = Modal.useModal()
+  const [archive,setArchive] = useState<{id:string;title:string}>()
+  const selectArchive = (doc:{id:string;title:string}) => { setArchive(doc);setDocumentFile(undefined);setLibrary(null) }
   const [nameDraft, setNameDraft] = useState('')
   const [phase, setPhase] = useState<'idle' | 'waiting' | 'searching' | 'writing' | 'analyzing' | 'generating'>('idle')
   const [writingId, setWritingId] = useState('')
@@ -60,7 +68,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
   const imageEpoch = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
   useEffect(() => () => { if (attachment) URL.revokeObjectURL(attachment.url) }, [attachment])
-  useEffect(() => { imageEpoch.current++; setAttachment(null) }, [conversationId, role])
+  useEffect(() => { imageEpoch.current++; setAttachment(null); setArchive(undefined);setDocumentFile(undefined);setPendingFile(undefined);setLibrary(null) }, [conversationId, role])
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -77,6 +85,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
   const [serverRunning, setServerRunning] = useState(false)
   const abort = useRef<AbortController | null>(null)
   const alive = useRef(true)
+  const [awayFromLatest,setAwayFromLatest] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
 
@@ -137,7 +146,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     } else if (result.operation?.status === 'interrupted') {
       setNotice(tr('上一轮已中断，未收到写入回执；如涉及写入，请核对个人资料后再重试。', 'The previous request was interrupted. Check your records before retrying a write.'))
     }
-    follow.current = true
+    follow.current = true;setAwayFromLatest(false)
   }
   async function listAndLoad(preferred?: string | null) {
     let list = (await agentApi.conversations()).items
@@ -233,14 +242,28 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     }
   }
   function send(value = text) {
-    if ((!value.trim() && !attachment) || !ready || busyRef.current || serverRunning || pending || preparingImage) return
+    if ((!value.trim() && !attachment && !archive && !documentFile) || !ready || busyRef.current || serverRunning || pending || preparingImage) return
+    if(documentFile && wantsArchive(value)){
+      setPendingFile({file:documentFile,message:value})
+      setLibrary('archives')
+      return
+    }
     void operation(async () => {
       const picture = attachment ? await agentApi.uploadImage(conversationId, attachment.blob) : null
-      const question = value.trim() || '请描述并分析这张图片。'
-      const shown = question + (picture ? '\n\n![上传的图片](' + picture.url + ')' : '')
+      const question = value.trim() || (documentFile?'解析这个文档说了什么。':archive?'请帮我解读这份档案，列出关键内容和原文位置。':'请描述并分析这张图片。')
+      let temporary: string | undefined
+      if(documentFile){
+        const res=await fetch('/agent-api/policies?transient=true&name='+encodeURIComponent(documentFile.name),{method:'POST',body:documentFile,credentials:'include',headers:{'X-Agent-Request':'1','Content-Type':'application/octet-stream'}})
+        const result=await res.json().catch(()=>({}))
+        if(!res.ok)throw Error(result.detail||'附件解析失败，请重试')
+        temporary=result.content
+      }
+      const shown = question + (archive?'\n\n[本轮档案](/agent-api/policies/'+archive.id+'/view)':'') + (picture ? '\n\n![上传的图片](' + picture.url + ')' : '')
       setText(''); setAttachment(null); follow.current = true
       setMessages(previous => [...previous, { id: id(), role: 'user', content: shown }])
-      await runStream((onEvent, signal) => agentApi.send(conversationId, question, onEvent, signal, picture?.id))
+      await runStream((onEvent, signal) => agentApi.send(conversationId, question, onEvent, signal, picture?.id, archive?.id,temporary))
+      setDocumentFile(undefined)
+      setArchive(undefined)
     })
   }
   function changeDraft(index: number, patch: Partial<Draft>) {
@@ -287,9 +310,13 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     }
   }, [standalone])
 
-  const closeManager = () => { setControlsOpen(false); setRenaming(false); setNameDraft(''); setLoginOpen(false); setPassword('') }
-  const currentName = conversations.find(item => item.conversation_id === conversationId)?.title || tr('当前会话', 'Current chat')
-  const manager = <Drawer open={controlsOpen} onClose={closeManager} title={tr('我的会话', 'Conversations')} placement="left" width="min(350px, 92vw)">
+  const closeManager = () => { setControlsOpen(false); setRenaming(''); setNameDraft(''); setLoginOpen(false); setPassword('') }
+  const openKnowledge = () => {
+    closeManager()
+    setPendingFile(undefined)
+    setLibrary('knowledge')
+  }
+  const manager = <Drawer push={false} open={controlsOpen} onClose={closeManager} title={tr('我的会话', 'Conversations')} placement="left" width="min(350px, 92vw)">
     <div className={styles.manager}>
       <Button type="primary" block icon={<PlusOutlined />} disabled={!ready || busy || conversations.length >= 3} onClick={() => void operation(async () => {
         const latest = (await agentApi.conversations()).items
@@ -297,43 +324,60 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
         const next = await agentApi.createConversation(); await listAndLoad(next.conversation_id); closeManager()
       })}>{conversations.length >= 3 ? tr('已达 3 个会话，请先删除一个', 'Delete a chat to start another') : tr('开始新会话', 'New conversation')}</Button>
       {error && <Alert type="error" showIcon message={error} />}
-      <div className={styles.chatList}>
-        {conversations.map((item, index) => <button type="button" key={item.conversation_id} disabled={busy}
-          aria-current={item.conversation_id === conversationId ? 'true' : undefined}
-          onClick={() => void operation(async () => { await loadConversation(item.conversation_id); closeManager() })}>
-          <CommentOutlined /><span>{item.title || `${tr('聊天', 'Chat')} ${index + 1}`}</span><small>{item.message_count}</small>
-        </button>)}
-      </div>
-      {ready && <section className={styles.manageActions}>
-        <strong>{currentName}</strong>
-        {renaming ? <form onSubmit={event => { event.preventDefault(); if (!nameDraft.trim()) return
-          void operation(async () => {
-            const title = nameDraft.trim()
-            await agentApi.renameConversation(conversationId, title)
-            setConversations(list => list.map(item => item.conversation_id === conversationId ? { ...item, title } : item))
-            setRenaming(false)
+      {dialogHolder}
+      <div className={styles.threadList}>
+        {conversations.map((item, index) => {
+          const key=item.conversation_id
+          const active=key===conversationId
+          const title=item.title || tr('聊天','Chat')+' '+(index+1)
+          const remove=(clear:boolean)=>dialogs.confirm({
+            title:(clear?tr('清空内容','Clear messages'):tr('删除会话','Delete conversation'))+' · '+title,
+            content:clear?tr('保留会话名称，移除消息和待审批事项。','Keep the chat name and remove messages and pending approvals.'):tr('永久移除这段聊天和待审批事项。','Permanently remove this chat and pending approvals.'),
+            okText:tr('确认','Confirm'),cancelText:tr('取消','Cancel'),okButtonProps:{danger:true},
+            onOk:()=>operation(async()=>{
+              if(clear)await agentApi.clear(key)
+              else await agentApi.deleteConversation(key)
+              await listAndLoad(active&&!clear?undefined:conversationId)
+              setNotice(clear?tr('内容已清空','Messages cleared'):tr('会话已删除','Conversation deleted'))
+            })
           })
-        }}><Input autoFocus aria-label={tr('会话名称','Conversation name')} maxLength={60} value={nameDraft} onChange={e => setNameDraft(e.target.value)} />
-          <Button htmlType="submit" disabled={busy || !nameDraft.trim()}>{tr('保存','Save')}</Button><Button type="text" onClick={() => setRenaming(false)}>{tr('取消','Cancel')}</Button></form> :
-          <Button type="text" icon={<EditOutlined />} disabled={busy} onClick={() => { setNameDraft(conversations.find(item => item.conversation_id === conversationId)?.title || ''); setRenaming(true) }}>{tr('重命名', 'Rename')}</Button>}
-        <Popconfirm title={tr('清空这段聊天及待确认事项？','Clear this chat and pending approvals?')} okText={tr('清空','Clear')} cancelText={tr('取消','Cancel')} onConfirm={() => operation(async () => { await agentApi.clear(conversationId); await listAndLoad(conversationId); closeManager() })}>
-          <Button type="text" danger icon={<DeleteOutlined />} disabled={busy || serverRunning}>{tr('清空内容','Clear messages')}</Button>
-        </Popconfirm>
-        <Popconfirm title={tr('永久删除这段会话？', 'Delete this conversation permanently?')}
-          description={tr('聊天记录和待审批内容将被删除。个人知识库会保留。', 'Messages and pending approvals will be deleted. Your knowledge records are retained.')}
-          okText={tr('删除会话', 'Delete conversation')} cancelText={tr('取消', 'Cancel')} okButtonProps={{ danger: true }}
-          onConfirm={() => operation(async () => {
-            await agentApi.deleteConversation(conversationId)
-            setMessages([]); setReview(null); setConversationId(''); rememberId('')
-            setRenaming(false); await listAndLoad()
-          })}>
-          <Button type="text" danger icon={<DeleteOutlined />} disabled={busy || serverRunning}>{tr('删除会话', 'Delete conversation')}</Button>
-        </Popconfirm>
-      </section>}
+          return <div key={key} className={styles.threadRow} data-current={active}>
+            {renaming===key ? <form className={styles.threadRename} onSubmit={event=>{
+              event.preventDefault()
+              if(!nameDraft.trim())return
+              void operation(async()=>{
+                const value=nameDraft.trim()
+                await agentApi.renameConversation(key,value)
+                setConversations(list=>list.map(row=>row.conversation_id===key?{...row,title:value}:row))
+                setRenaming('')
+              })
+            }}>
+              <Input autoFocus aria-label={tr('会话名称','Conversation name')} maxLength={60} value={nameDraft}
+                onChange={event=>setNameDraft(event.target.value)} onPressEnter={event=>{if(event.nativeEvent.isComposing)event.preventDefault()}}
+                onKeyDown={event=>{if(event.key==='Escape')setRenaming('')}}/>
+              <Button htmlType="submit" disabled={busy||!nameDraft.trim()}>{tr('保存','Save')}</Button>
+              <Button type="text" onClick={()=>setRenaming('')}>{tr('取消','Cancel')}</Button>
+            </form> : <>
+              <button type="button" className={styles.threadPick} disabled={busy} aria-current={active?'true':undefined}
+                onClick={()=>void operation(async()=>{await loadConversation(key);closeManager()})}>
+                <CommentOutlined/><span><strong>{title}</strong><small>{active?tr('当前会话 · ','Current · '):''}{item.message_count}{tr(' 条消息',' messages')}</small></span>
+              </button>
+              <Dropdown trigger={['click']} menu={{items:[
+                {key:'rename',label:tr('重命名','Rename'),icon:<EditOutlined/>},
+                {key:'clear',label:tr('清空内容','Clear messages'),disabled:active&&serverRunning},
+                {type:'divider'},
+                {key:'delete',label:tr('删除会话','Delete conversation'),danger:true,icon:<DeleteOutlined/>,disabled:active&&serverRunning}
+              ],onClick:({key:choice})=>{if(choice==='rename'){setNameDraft(title);setRenaming(key)}else remove(choice==='clear')}}}>
+                <Button type="text" disabled={busy} aria-label={tr('操作：','Actions: ')+title} icon={<MoreOutlined/>}/>
+              </Dropdown>
+            </>}
+          </div>
+        })}
+      </div>
       <section className={styles.accountSection}><h3>{tr('账号与资料', 'Account & knowledge')}</h3><div className={styles.accountTools}>
         <Button icon={<ReloadOutlined />} disabled={busy} onClick={() => ready ? void operation(() => listAndLoad(conversationId)) : void initialize()}>{tr('刷新','Refresh')}</Button>
         {role === 'owner' && <Button disabled={busy} onClick={() => { closeManager(); setQuestionsOpen(true) }}>访客提问</Button>}
-        {role === 'owner' && <Button disabled={busy || serverRunning} onClick={() => { closeManager(); setKnowledgeOpen(true) }}>{tr('知识库', 'Knowledge')}</Button>}
+        {role === 'owner' && <Button disabled={busy || serverRunning} onClick={openKnowledge}>{tr('知识库', 'Knowledge')}</Button>}
         {role === 'owner' ? <Button icon={<LogoutOutlined />} disabled={busy} onClick={() => void operation(async () => {
           await agentApi.logout(); authReload.current = false; closeManager(); setMessages([]); setReview(null); setReady(false); setRole('guest'); setConversationId(''); setConversations([])
           await agentApi.guest(); await listAndLoad()
@@ -360,12 +404,11 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
   </Drawer>
   const chatBody = <>
       {manager}
-      {!standalone && <button className={styles.chatSwitcher} onClick={() => setControlsOpen(true)}><ControlOutlined /><span>{currentName}</span>{tr('管理会话','Manage chats')}</button>}
       <div className={styles.alerts}>
         {error && <Alert type="error" showIcon message={error} action={<Button size="small" disabled={busy} onClick={() => void initialize()}>{tr('重新连接', 'Reconnect')}</Button>} />}
         {notice && <Alert type="info" showIcon message={notice} />}
       </div>
-      <div className={styles.timeline} ref={scroll} onScroll={event => { const target = event.currentTarget; follow.current = target.scrollHeight - target.scrollTop - target.clientHeight < 90 }}>
+      <div className={styles.timeline} ref={scroll} onScroll={event => { const target = event.currentTarget; follow.current = target.scrollHeight - target.scrollTop - target.clientHeight < 90; setAwayFromLatest(!follow.current) }}>
         {!ready && busy && <div className={styles.empty}><Spin /><p>{tr('正在连接…', 'Connecting…')}</p></div>}
         {ready && messages.length === 0 && !pending && <div className={styles.empty}>
           <div className={styles.emblem}><svg className={styles.trail} viewBox="0 0 190 60" aria-hidden="true"><path d="M2 48C28 50 65 49 65 32C65 16 41 17 45 33C50 49 93 44 141 15" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="3 6" strokeLinecap="round" /></svg><SignalMark /></div>
@@ -424,7 +467,14 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
           </div>
         </section>}
       </div>
+      {awayFromLatest && <div className={styles.jumpRail}><button type="button" onClick={()=>{
+        const node=scroll.current
+        if(node){follow.current=true;node.scrollTop=node.scrollHeight;setAwayFromLatest(false)}
+      }}><ArrowDownOutlined/> {tr('回到最新消息','Latest message')}</button></div>}
       <div className={styles.composer}>
+        <input ref={documentInput} type="file" hidden accept={formats} onChange={e=>{const file=e.target.files?.[0];if(file){setArchive(undefined);setAttachment(null);setDocumentFile(file)}e.target.value=''}}/>
+        {documentFile&&role==='owner'&&<Tag closable={!busy} onClose={()=>setDocumentFile(undefined)} icon={<FileTextOutlined/>}>{documentFile.name}</Tag>}
+        {archive && role==='owner' && <Tag closable={!busy} onClose={()=>setArchive(undefined)} icon={<FileTextOutlined/>}>{archive.title}</Tag>}
         {attachment && <div className={styles.imagePreview}><img src={attachment.url} alt="待发送图片" /><Button disabled={busy} onClick={() => setAttachment(null)}>移除</Button></div>}
         <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={async event => {
           const file = event.target.files?.[0]; event.target.value = ''
@@ -438,23 +488,42 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
         <Input.TextArea aria-label={tr('输入消息', 'Message')} placeholder={pending ? tr('请先处理待确认事项', 'Please review the pending changes') : tr('问问我的经历、项目，或聊点别的…', 'Ask about my experience, projects, or anything else…')}
           autoSize={{ minRows: 1, maxRows: 5 }} value={text} disabled={!ready || busy || serverRunning || !!pending} onChange={event => setText(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && !window.matchMedia('(pointer: coarse)').matches && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); send() } }} />
-        <div className={styles.composerFooter}><Button type="text" icon={<PictureOutlined />} aria-label="上传图片" title="上传图片" loading={preparingImage} disabled={!ready || busy || serverRunning || !!pending} onClick={() => fileInput.current?.click()} />
+        <div className={styles.composerFooter}>
+          <div className={styles.attachmentTools} role="group" aria-label={tr('附件', 'Attachments')}>
+            {role === 'owner' && <Button type="text" icon={<FileTextOutlined />} disabled={busy||!!pending||serverRunning} onClick={() => documentInput.current?.click()}>
+              {tr('文档', 'Document')}
+            </Button>}
+            <Button type="text" icon={<PictureOutlined />} aria-label={tr('上传图片', 'Upload image')}
+              loading={preparingImage} disabled={!ready || busy || serverRunning || !!pending} onClick={() => fileInput.current?.click()}>
+              {tr('图片', 'Image')}
+            </Button>
+          </div>
           <span className={styles.muted}><span className={styles.desktopHint}>{tr('Enter 发送 · Shift+Enter 换行', 'Enter to send · Shift+Enter for a new line')}</span><span className={styles.touchHint}>{tr('回车换行', 'Return for a new line')}</span></span>
           {busy && abort.current ? <Button className={styles.sendControl} aria-label={tr('停止接收', 'Stop response')} title={tr('停止接收', 'Stop response')} icon={<StopOutlined />} onClick={() => abort.current?.abort()} />
-            : <Button className={styles.sendControl} aria-label={tr('发送', 'Send')} title={tr('发送', 'Send')} type="primary" icon={<SendOutlined />} disabled={!ready || busy || serverRunning || !!pending || preparingImage || (!text.trim() && !attachment)} onClick={() => send()} />}
+            : <Button className={styles.sendControl} aria-label={tr('发送', 'Send')} title={tr('发送', 'Send')} type="primary" icon={<SendOutlined />} disabled={!ready || busy || serverRunning || !!pending || preparingImage || (!text.trim() && !attachment && !archive && !documentFile)} onClick={() => send()} />}
         </div>
 
       </div>
   </>
   const guestQuestionPanel = role === 'owner' && <GuestQuestions open={questionsOpen} onClose={() => setQuestionsOpen(false)} />
-  const knowledge = open && knowledgeOpen && role === 'owner' && <KnowledgePanel onClose={() => setKnowledgeOpen(false)} onExpired={knowledgeExpired} />
+  const knowledge = open && library && role === 'owner' && <LibraryDrawer initialTab={library} onClose={()=>setLibrary(null)} onExpired={knowledgeExpired}
+    pendingFile={pendingFile} onSelect={selectArchive} onSaved={title=>{if(pendingFile){setNotice('已记入个人档案：'+title);setDocumentFile(undefined);setText('');setPendingFile(undefined)}}}/>
+  const assistantName = role === 'owner' ? tr('小磊', 'Xiaolei') : 'Evan'
+  const assistantIdentity = <>
+    <span className={styles.drawerMark} aria-hidden="true"><SignalMark/></span>
+    <span>{assistantName}</span>
+  </>
+  const navigationActions = <>
+          {role === 'owner' && <button type="button" disabled={busy || serverRunning}
+            onClick={openKnowledge}><span className={styles.navLabel}>{tr('知识库', 'Knowledge')}</span></button>}
+          <button type="button" aria-expanded={controlsOpen} onClick={() => setControlsOpen(!controlsOpen)}><span className={styles.navLabel}>{tr('会话', 'Chat options')}</span></button>
+  </>
   if (standalone) return <main ref={pageRef} className={styles.page}>
     <div className={styles.pageInner}>
       <header className={styles.pageHeader}>
-        <div className={styles.identity}><span className={styles.brandMark}><SignalMark /></span><div><h1>{currentName === tr('当前会话', 'Current chat') ? (role === 'owner' ? tr('小磊', 'Xiaolei') : 'Evan') : currentName}</h1>
-          <span>{role === 'owner' ? tr('私人助手', 'Personal assistant') : tr('AI 数字分身', 'AI representative')}</span></div></div>
+        <h1 className={styles.headerName}>{assistantIdentity}</h1>
         <nav className={styles.pageNav}>
-          <button type="button" aria-expanded={controlsOpen} onClick={() => setControlsOpen(!controlsOpen)}><ControlOutlined /> {tr('会话', 'Chat options')}</button>
+          {navigationActions}
           <a href="/"><ArrowLeftOutlined /> {tr('博客', 'Blog')}</a>
         </nav>
       </header>
@@ -469,10 +538,8 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     {createPortal(<Button ref={launcherRef} className={styles.launcher} type="primary" size="large" icon={<CommentOutlined />} onClick={launch} aria-label={tr('打开 AI 聊天', 'Open AI chat')}>
       {tr('和我聊聊', 'Chat with me')}
     </Button>, document.body)}
-    <Drawer push={false} rootClassName={styles.chatDrawer} open={open} onClose={() => { setOpen(false); setLoginOpen(false); setPassword('') }} width="min(520px, 100vw)" extra={<a href="/chat">{tr('全屏聊天', 'Full screen')}</a>} title={<div className={styles.heading}>
-      <span>{role === 'owner' ? tr('小磊 · 私人助手', 'Xiaolei · Assistant') : tr('Evan · AI 数字分身', 'Evan · AI representative')}</span>
-      <Tag color={role === 'owner' ? 'green' : 'blue'}>{role === 'owner' ? tr('本人', 'Owner') : tr('访客', 'Guest')}</Tag>
-    </div>} styles={{ body: { padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' } }}>
+    <Drawer push={false} rootClassName={styles.chatDrawer} open={open} onClose={() => { setOpen(false); setLoginOpen(false); setPassword('') }} width="min(520px, 100vw)" extra={<nav className={styles.pageNav}>{navigationActions}<a className={styles.fullscreenLink} href="/chat" aria-label={tr('全屏聊天','Full screen')} title={tr('全屏聊天','Full screen')}><FullscreenOutlined/></a></nav>}
+      title={<div className={styles.headerName}>{assistantIdentity}</div>} styles={{ body: { padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' } }}>
       {chatBody}
     </Drawer>
     {knowledge}

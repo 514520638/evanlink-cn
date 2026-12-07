@@ -142,7 +142,7 @@ export const Header: React.FC<HeaderProps> = ({ collapsed, onToggleCollapse }) =
               {userInfo?.nameEn?.charAt(0)}
             </Avatar>
             <span className={styles.logoText}>
-              {language === 'zh' ? userInfo?.name : userInfo?.nameEn}
+              {(language === 'zh' ? userInfo?.name : userInfo?.nameEn) || 'Evan'}
             </span>
           </Link>
 
