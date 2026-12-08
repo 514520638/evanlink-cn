@@ -50,7 +50,7 @@ export interface Conversation {
   messages: { role: 'user' | 'assistant'; content: string }[]
   pending: PendingApproval | null
   running: boolean
-  operation: { id: string; status: 'running' | 'completed' | 'interrupted' | 'awaiting_review' | 'cancelled'; writes: MemoryWriteReceipt[] } | null
+  operation: { id: string; prompt?: string; partial?: string; retryable?: boolean; status: 'running' | 'completed' | 'interrupted' | 'awaiting_review' | 'cancelled'; writes: MemoryWriteReceipt[] } | null
 }
 
 export class AgentApiError extends Error {
@@ -130,11 +130,15 @@ export const agentApi = {
   renameConversation: async (id: string, title: string) => { await request(`/conversations/${encodeURIComponent(id)}`, 'PATCH', { title }) },
   createConversation: async (): Promise<{ conversation_id: string }> => (await request('/conversations', 'POST')).json(),
   conversations: async (): Promise<{ items: { conversation_id: string; message_count: number; title?: string | null }[] }> => (await request('/conversations')).json(),
+  conversationStatus: async (id: string, signal: AbortSignal): Promise<Pick<Conversation, 'running' | 'operation'>> =>
+    (await request(`/conversations/${encodeURIComponent(id)}/status`, 'GET', undefined, signal)).json(),
   conversation: async (id: string): Promise<Conversation> => (await request(`/conversations/${encodeURIComponent(id)}`)).json(),
   clear: async (id: string) => { await request(`/conversations/${encodeURIComponent(id)}/messages`, 'DELETE') },
   deleteConversation: async (id: string) => { await request(`/conversations/${encodeURIComponent(id)}`, 'DELETE') },
   send: (id: string, message: string, onEvent: (event: AgentEvent) => void, signal?: AbortSignal, imageId?: string, archiveId?: string, temporaryDocument?:string) =>
     stream(`/conversations/${encodeURIComponent(id)}/messages`, { message, image_id: imageId, archive_id: archiveId, temporary_document:temporaryDocument }, onEvent, signal),
+  retry: (id: string, previous: string, text: string, onEvent: (event: AgentEvent) => void, signal: AbortSignal) =>
+    stream(`/conversations/${encodeURIComponent(id)}/messages`, {message:text, retry_of:previous}, onEvent, signal),
   review: (id: string, approvalId: string, decisions: ApprovalDecision[], onEvent: (event: AgentEvent) => void, signal?: AbortSignal) =>
     stream(`/conversations/${encodeURIComponent(id)}/approvals/${encodeURIComponent(approvalId)}`, { decisions }, onEvent, signal),
   saveReviewDraft: async (id: string, approvalId: string, decisions: ApprovalDecision[]) => {

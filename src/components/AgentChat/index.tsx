@@ -1,3 +1,8 @@
+import { PhoneOutlined, AudioOutlined, SoundOutlined, LoadingOutlined, CloseOutlined } from '@ant-design/icons'
+import { VoiceCall } from './VoiceCall'
+import { HoldToTalk } from './HoldToTalk'
+import { useVoice } from './useVoice'
+import voiceStyles from './Voice.module.css'
 import { useChatEntry } from '../../hooks/useChatEntry'
 import { AUTH_EVENT, loginAdmin } from '../../utils/adminAuth'
 import { GuestQuestions } from '../GuestQuestions'
@@ -8,7 +13,7 @@ import { Alert, Button, Checkbox, Collapse, Drawer, Input, Dropdown, Modal, Sele
 import { ArrowDownOutlined, FullscreenOutlined, MoreOutlined, FileTextOutlined, PictureOutlined, EditOutlined, DeleteOutlined, GlobalOutlined, ArrowLeftOutlined, CommentOutlined, LoginOutlined, LogoutOutlined, PlusOutlined, ReloadOutlined, SendOutlined, StopOutlined } from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { agentApi, AgentApiError, type AgentEvent, type AgentRole, type PendingApproval } from '../../api/agent'
+import { agentApi, AgentApiError, type AgentEvent, type AgentRole, type Conversation, type PendingApproval } from '../../api/agent'
 import { useLanguage } from '../../hooks/useLanguage'
 import styles from './AgentChat.module.css'
 import { combined, draftsFromPending, toDecisions, type Draft } from './approval'
@@ -83,6 +88,20 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
   const [confirmed, setConfirmed] = useState(false)
   const [draftDirty, setDraftDirty] = useState(false)
   const [serverRunning, setServerRunning] = useState(false)
+  const [mobileVoice, setMobileVoice] = useState(() => window.matchMedia('(max-width: 767px)').matches)
+  const [callOpen,setCallOpen] = useState(false)
+  const [interrupted,setInterrupted] = useState<Conversation['operation']>(null)
+  useEffect(()=>{setCallOpen(false)},[conversationId, authVersion, open])
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)')
+    const change = () => setMobileVoice(media.matches)
+    media.addEventListener('change', change)
+    return () => media.removeEventListener('change', change)
+  }, [])
+  const voice = useVoice(conversationId, [role, open, ready, busy, serverRunning, authVersion, mobileVoice].join(':'),
+    transcript => { setText(previous => previous ? previous + '\n' + transcript : transcript) }, setError)
+  const pressTime = useRef(0)
+  const ignoreVoiceClick = useRef(false)
   const abort = useRef<AbortController | null>(null)
   const alive = useRef(true)
   const [awayFromLatest,setAwayFromLatest] = useState(false)
@@ -103,19 +122,52 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [draftDirty])
+  const revision = useRef('')
+  const versionOf = (state: Pick<Conversation, 'operation' | 'running'>) =>
+    [state.operation?.id, state.operation?.status, state.running].join(':')
   useEffect(() => {
-    if (!open || !serverRunning || busy || !conversationId) return
-    let active = true
-    let count = 0
-    const timer = window.setInterval(() => {
-      if (++count > 30) { window.clearInterval(timer); return }
-      void agentApi.conversation(conversationId).then(result => {
-        if (!active) return
-        if (!result.running) { window.clearInterval(timer); void loadConversation(conversationId).catch(fail) }
-      }).catch(reason => { if (active) { window.clearInterval(timer); fail(reason) } })
-    }, 1500)
-    return () => { active = false; window.clearInterval(timer) }
-  }, [open, serverRunning, busy, conversationId])
+    if (!open || !ready || !conversationId) return
+    const controller = new AbortController()
+    let timer = 0
+    let checking = false
+    async function sync() {
+      if (checking || controller.signal.aborted || document.hidden || busyRef.current) return
+      checking = true
+      try {
+        const state = await agentApi.conversationStatus(conversationId, controller.signal)
+        if (versionOf(state) !== revision.current && !busyRef.current && !controller.signal.aborted) {
+          const fresh = await agentApi.conversation(conversationId)
+          if (!busyRef.current && !controller.signal.aborted) applyConversation(conversationId, fresh)
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted && reason instanceof AgentApiError && [401,403].includes(reason.status)) fail(reason)
+        // A temporary network outage is retried by the next tick or online event.
+      } finally { checking = false }
+    }
+    const wake = () => { void sync() }
+    const resumed = () => {
+      if (document.hidden) return
+      // A suspended H5 stream can remain open without receiving further events.
+      // Detach only after the server confirms it accepted this operation.
+      const active = abort.current
+      if (active && busyRef.current) {
+        void agentApi.conversationStatus(conversationId, controller.signal).then(state => {
+          if (!controller.signal.aborted && abort.current === active && (state.running || versionOf(state) !== revision.current)) active.abort()
+        }).catch(() => {})
+      } else wake()
+    }
+    wake()
+    timer = window.setInterval(wake, serverRunning ? 1500 : 10000)
+    document.addEventListener('visibilitychange', resumed)
+    window.addEventListener('pageshow', resumed)
+    window.addEventListener('online', resumed)
+    return () => {
+      controller.abort(); window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', resumed)
+      window.removeEventListener('pageshow', resumed)
+      window.removeEventListener('online', resumed)
+    }
+  }, [open, ready, busy, serverRunning, conversationId, authVersion])
 
   function setReview(value: PendingApproval | null) {
     setPending(value)
@@ -126,16 +178,20 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
   function fail(reason: unknown) {
     if (!alive.current) return
     if (reason instanceof AgentApiError && (reason.status === 401 || reason.status === 403)) {
-      setServerRunning(false); setReady(false); setMessages([]); setReview(null); setConversations([]); setConversationId(''); setRole('guest')
+      setServerRunning(false); setReady(false); setInterrupted(null); setMessages([]); setReview(null); setConversations([]); setConversationId(''); setRole('guest')
     }
     setError(reason instanceof Error ? reason.message : tr('请求失败，请重试。', 'Request failed. Please retry.'))
   }
   async function loadConversation(value: string) {
     const result = await agentApi.conversation(value)
-    if (!alive.current) return
+    if (alive.current) applyConversation(value, result)
+  }
+  function applyConversation(value: string, result: Conversation) {
+    revision.current = versionOf(result)
     setConversationId(value); rememberId(value)
     const restored = result.messages.filter(message => message.content || message.role === 'user').map(message => ({ ...message, id: id() }))
     if (result.pending?.user_message) restored.push({ id: `pending-${result.pending.approval_id}`, role: 'user', content: result.pending.user_message })
+    setInterrupted(result.operation?.status === 'interrupted' ? result.operation : null)
     setMessages(restored)
     setReview(result.pending)
     setServerRunning(result.running)
@@ -144,8 +200,8 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     } else if (result.running) {
       setNotice(tr('服务端仍在处理上一轮，正在核对状态，请勿重复提交。', 'The previous request is still running. Checking its status; do not resubmit.'))
     } else if (result.operation?.status === 'interrupted') {
-      setNotice(tr('上一轮已中断，未收到写入回执；如涉及写入，请核对个人资料后再重试。', 'The previous request was interrupted. Check your records before retrying a write.'))
-    }
+      setNotice('')
+    } else { setNotice('') }
     follow.current = true;setAwayFromLatest(false)
   }
   async function listAndLoad(preferred?: string | null) {
@@ -167,7 +223,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     finally { busyRef.current = false; if (alive.current) setBusy(false) }
   }
   const initialize = () => operation(async () => {
-    setReady(false); setMessages([]); setReview(null); setConversationId('')
+    setReady(false); setInterrupted(null); setMessages([]); setReview(null); setConversationId('')
     let identity
     try { identity = await agentApi.me() }
     catch (reason) {
@@ -179,7 +235,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     await listAndLoad(savedId())
   })
   useEffect(() => {
-    const changed = () => { authReload.current = true; abort.current?.abort(); setReady(false); setMessages([]); setReview(null); setConversations([]); setConversationId(''); setRole('guest'); setQuestionsOpen(false); setAuthVersion(n => n + 1) }
+    const changed = () => { authReload.current = true; abort.current?.abort(); setReady(false); setInterrupted(null); setMessages([]); setReview(null); setConversations([]); setConversationId(''); setRole('guest'); setQuestionsOpen(false); setAuthVersion(n => n + 1) }
     const storage = (event: StorageEvent) => { if (event.key === 'auth_change') changed() }
     window.addEventListener(AUTH_EVENT, changed); window.addEventListener('storage', storage)
     return () => { window.removeEventListener(AUTH_EVENT, changed); window.removeEventListener('storage', storage) }
@@ -230,7 +286,12 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
       // 请求响应丢失不等于写入失败。只读刷新服务端状态，不自动重发消息或审批。
       if (!alive.current) return
       if (reason instanceof AgentApiError && reason.status === 401) throw reason
-      try { await loadConversation(conversationId) }
+      try {
+        const result = await agentApi.conversation(conversationId)
+        if (!alive.current) return
+        applyConversation(conversationId, result)
+        if (result.running || controller.signal.aborted) return
+      }
       catch (recoveryError) {
         if (recoveryError instanceof AgentApiError && (recoveryError.status === 401 || recoveryError.status === 403)) throw recoveryError
         setNotice(tr('暂时无法核对服务端状态，请联网后刷新，勿重复提交写入。', 'Cannot check server state. Reconnect and refresh before submitting again.'))
@@ -242,7 +303,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     }
   }
   function send(value = text) {
-    if ((!value.trim() && !attachment && !archive && !documentFile) || !ready || busyRef.current || serverRunning || pending || preparingImage) return
+    if (voice.inputActive || (!value.trim() && !attachment && !archive && !documentFile) || !ready || busyRef.current || serverRunning || pending || preparingImage) return
     if(documentFile && wantsArchive(value)){
       setPendingFile({file:documentFile,message:value})
       setLibrary('archives')
@@ -402,15 +463,19 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
       </section>
     </div>
   </Drawer>
+  const inputField = <Input.TextArea aria-label={tr('输入消息', 'Message')} placeholder={pending ? tr('请先处理待确认事项', 'Please review the pending changes') : mobileVoice ? tr('轻点打字，长按说话…', 'Tap to type, hold to talk…') : tr('问问我的经历、项目，或聊点别的…', 'Ask about my experience, projects, or anything else…')}
+          autoSize={{ minRows: 1, maxRows: 5 }} value={text} disabled={!ready || busy || serverRunning || !!pending} onChange={event => setText(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Enter' && !window.matchMedia('(pointer: coarse)').matches && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); send() } }} />
   const chatBody = <>
       {manager}
+      {open && ready && callOpen && <VoiceCall chat={conversationId} name={role==='owner'?'小磊':'Evan'} english={language !== 'zh'} close={()=>{setCallOpen(false);void loadConversation(conversationId).catch(fail)}} refresh={()=>void loadConversation(conversationId).catch(fail)}/>}
       <div className={styles.alerts}>
         {error && <Alert type="error" showIcon message={error} action={<Button size="small" disabled={busy} onClick={() => void initialize()}>{tr('重新连接', 'Reconnect')}</Button>} />}
         {notice && <Alert type="info" showIcon message={notice} />}
       </div>
       <div className={styles.timeline} ref={scroll} onScroll={event => { const target = event.currentTarget; follow.current = target.scrollHeight - target.scrollTop - target.clientHeight < 90; setAwayFromLatest(!follow.current) }}>
         {!ready && busy && <div className={styles.empty}><Spin /><p>{tr('正在连接…', 'Connecting…')}</p></div>}
-        {ready && messages.length === 0 && !pending && <div className={styles.empty}>
+        {ready && messages.length === 0 && !interrupted && !pending && <div className={styles.empty}>
           <div className={styles.emblem}><svg className={styles.trail} viewBox="0 0 190 60" aria-hidden="true"><path d="M2 48C28 50 65 49 65 32C65 16 41 17 45 33C50 49 93 44 141 15" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="3 6" strokeLinecap="round" /></svg><SignalMark /></div>
           <h2>{role === 'owner' ? tr('你好，我是小磊', 'Hi, I’m Xiaolei') : tr('你好，我是 Evan。', 'Hi, I’m Evan.')}</h2>
           <p>{role === 'owner'
@@ -421,7 +486,25 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
           {messages.filter(message => message.content || message.role === 'user').map(message => <article key={message.id} className={`${styles.message} ${message.role === 'user' ? styles.user : styles.assistant} ${message.id === writingId && phase === 'writing' ? styles.writing : ''}`}>
             {message.role === 'assistant' && <div className={styles.speaker}><SignalMark />{role === 'owner' ? '小磊' : 'Evan · AI'}</div>}
             <div className={styles.markdown}>{message.role === 'user' ? <UserContent text={message.content} conversation={conversationId} /> : message.content ? <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={message.deltaEnds?.length && message.id === writingId && phase === 'writing' ? [[revealStream, message.deltaEnds]] : []} skipHtml components={{ img: props => <ChatImage src={props.src} alt={props.alt} conversation={conversationId} />, a: props => <a href={props.href} target="_blank" rel="noopener noreferrer">{props.children}</a> }}>{message.content}</ReactMarkdown> : <span className={styles.muted}>{tr('正在组织回答…', 'Preparing a reply…')}</span>}</div>
+          {message.role === 'assistant' && message.content.trim() && !busy && !serverRunning && <button
+              type="button" className={voiceStyles.listen} disabled={voice.inputActive}
+              aria-label={voice.reading === message.id ? tr('停止朗读', 'Stop reading') : tr('朗读', 'Listen')} aria-pressed={voice.reading === message.id}
+              onClick={() => voice.read(message.id, message.content)}>
+              {voice.reading === message.id ? voice.phase === 'loading' ? <LoadingOutlined /> : <StopOutlined /> : <SoundOutlined />}
+              {voice.reading === message.id ? tr('停止朗读', 'Stop reading') : tr('朗读', 'Listen')}
+            </button>}
           </article>)}
+          {ready && interrupted && <section className={voiceStyles.recovery}>
+            <strong>{tr('上一轮对话已中断','Last turn interrupted')}</strong>
+            {interrupted.prompt ? <p>{interrupted.prompt}</p> : <p>{tr('这条旧记录没有保存原问题。','This older turn has no saved question.')}</p>}
+            {interrupted.partial && <blockquote>{interrupted.partial}</blockquote>}
+            {interrupted.prompt && (interrupted.retryable && !interrupted.writes.length
+              ? <button disabled={busy || serverRunning || !!pending} onClick={()=>void operation(async()=>{
+                  const old = interrupted
+                  await runStream((event,signal)=>agentApi.retry(conversationId,old.id,old.prompt!,event,signal))
+                })}>{tr('重新发送','Resend')}</button>
+              : <><small>{tr('请先核对已执行的操作；涉及附件时请重新选择。','Check completed actions and reselect any attachments.')}</small><br/><button disabled={busy || serverRunning} onClick={()=>setText(interrupted.prompt || '')}>{tr('复制到输入框','Copy to composer')}</button></>)}
+          </section>}
         </div>
         {(['waiting', 'searching', 'analyzing', 'generating'].includes(phase)) && <div className={styles.activity} role="status">
           {phase === 'searching' ? <span className={styles.scan} aria-hidden="true"><GlobalOutlined /></span>
@@ -471,7 +554,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
         const node=scroll.current
         if(node){follow.current=true;node.scrollTop=node.scrollHeight;setAwayFromLatest(false)}
       }}><ArrowDownOutlined/> {tr('回到最新消息','Latest message')}</button></div>}
-      <div className={styles.composer}>
+      <div className={`${styles.composer} ${voiceStyles.composerDock}`}>
         <input ref={documentInput} type="file" hidden accept={formats} onChange={e=>{const file=e.target.files?.[0];if(file){setArchive(undefined);setAttachment(null);setDocumentFile(file)}e.target.value=''}}/>
         {documentFile&&role==='owner'&&<Tag closable={!busy} onClose={()=>setDocumentFile(undefined)} icon={<FileTextOutlined/>}>{documentFile.name}</Tag>}
         {archive && role==='owner' && <Tag closable={!busy} onClose={()=>setArchive(undefined)} icon={<FileTextOutlined/>}>{archive.title}</Tag>}
@@ -485,22 +568,54 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
           catch (reason) { setError(reason instanceof Error ? reason.message : '图片处理失败') }
           finally { setPreparingImage(false) }
         }} />
-        <Input.TextArea aria-label={tr('输入消息', 'Message')} placeholder={pending ? tr('请先处理待确认事项', 'Please review the pending changes') : tr('问问我的经历、项目，或聊点别的…', 'Ask about my experience, projects, or anything else…')}
-          autoSize={{ minRows: 1, maxRows: 5 }} value={text} disabled={!ready || busy || serverRunning || !!pending} onChange={event => setText(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter' && !window.matchMedia('(pointer: coarse)').matches && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); send() } }} />
-        <div className={styles.composerFooter}>
-          <div className={styles.attachmentTools} role="group" aria-label={tr('附件', 'Attachments')}>
-            {role === 'owner' && <Button type="text" icon={<FileTextOutlined />} disabled={busy||!!pending||serverRunning} onClick={() => documentInput.current?.click()}>
-              {tr('文档', 'Document')}
-            </Button>}
-            <Button type="text" icon={<PictureOutlined />} aria-label={tr('上传图片', 'Upload image')}
-              loading={preparingImage} disabled={!ready || busy || serverRunning || !!pending} onClick={() => fileInput.current?.click()}>
-              {tr('图片', 'Image')}
-            </Button>
+        {!mobileVoice && voice.inputActive && <div className={voiceStyles.strip}>
+          <span className={voiceStyles.wave} data-live={voice.phase === 'recording'} aria-hidden="true"><i/><i/><i/><i/><i/></span>
+          <span role="status">{voice.phase === 'recording' ? tr('录音中 · 点完成转文字', 'Recording · tap Done')
+            : voice.phase === 'transcribing' ? tr('正在转成文字…', 'Transcribing…') : tr('等待麦克风权限…', 'Waiting for microphone…')}</span>
+          <button type="button" onClick={voice.stop} aria-label={tr('取消录音或识别','Cancel recording or transcription')}><CloseOutlined/></button>
+        </div>}
+        <div className={voiceStyles.dock}>
+          {mobileVoice ? <button type="button" className={voiceStyles.tool} aria-label={tr('语音通话','Voice call')} disabled={!ready || busy || pending !== null || serverRunning || voice.inputActive} onClick={()=>{voice.stop();setCallOpen(true)}}><PhoneOutlined/></button> :
+            <button type="button" className={voiceStyles.tool} aria-label={voice.phase === 'recording' ? tr('完成','Done') : tr('语音','Voice')} aria-pressed={voice.phase === 'recording'}
+              title={tr('点击开始或完成，也可以按住说话', 'Tap to start or finish, or hold to talk')}
+              disabled={!ready || busy || serverRunning || !!pending || voice.phase === 'transcribing'}
+              onPointerDown={event => {
+                ignoreVoiceClick.current = false
+                pressTime.current = 0
+                if (event.button !== 0 || voice.inputActive) return
+                pressTime.current = performance.now()
+                event.currentTarget.setPointerCapture(event.pointerId)
+                voice.record()
+                ignoreVoiceClick.current = true
+              }}
+              onPointerUp={() => {
+                if (pressTime.current && performance.now() - pressTime.current > 350) {
+                  if (voice.phase === 'recording') voice.record()
+                  else voice.stop()
+                }
+                pressTime.current = 0
+              }}
+              onPointerCancel={() => { pressTime.current = 0; voice.stop() }}
+              onClick={event => {
+                if (event.detail > 0 && ignoreVoiceClick.current) { ignoreVoiceClick.current = false; return }
+                if (voice.phase !== 'permission') voice.record()
+              }}>
+              {voice.phase === 'recording' ? <StopOutlined/> : <AudioOutlined/>}
+            </button>}
+          <div className={voiceStyles.field}>
+        {mobileVoice ? <HoldToTalk key={conversationId + ':' + authVersion + ':' + open} voice={voice} english={language !== 'zh'} disabled={!ready || busy || serverRunning || !!pending}>{inputField}</HoldToTalk> : inputField}
           </div>
-          <span className={styles.muted}><span className={styles.desktopHint}>{tr('Enter 发送 · Shift+Enter 换行', 'Enter to send · Shift+Enter for a new line')}</span><span className={styles.touchHint}>{tr('回车换行', 'Return for a new line')}</span></span>
+          <Dropdown placement="topRight" trigger={['click']} menu={{items:[
+            ...(role === 'owner' ? [{key:'document', label:tr('选择文档','Choose document'), icon:<FileTextOutlined/>}] : []),
+            {key:'image', label:tr('选择图片','Choose image'), icon:<PictureOutlined/>}
+          ], onClick:({key})=> (key === 'document' ? documentInput : fileInput).current?.click()}}>
+            <button className={voiceStyles.tool} type="button" aria-label={tr('添加附件','Add attachment')} aria-haspopup="menu"
+              disabled={!ready || busy || serverRunning || !!pending || preparingImage || voice.inputActive}>
+              {preparingImage ? <LoadingOutlined/> : <PlusOutlined/>}
+            </button>
+          </Dropdown>
           {busy && abort.current ? <Button className={styles.sendControl} aria-label={tr('停止接收', 'Stop response')} title={tr('停止接收', 'Stop response')} icon={<StopOutlined />} onClick={() => abort.current?.abort()} />
-            : <Button className={styles.sendControl} aria-label={tr('发送', 'Send')} title={tr('发送', 'Send')} type="primary" icon={<SendOutlined />} disabled={!ready || busy || serverRunning || !!pending || preparingImage || (!text.trim() && !attachment && !archive && !documentFile)} onClick={() => send()} />}
+            : (!mobileVoice || text.trim() || attachment || archive || documentFile) && <Button className={styles.sendControl} aria-label={tr('发送', 'Send')} title={tr('发送', 'Send')} type="primary" icon={<SendOutlined />} disabled={voice.inputActive || !ready || busy || serverRunning || !!pending || preparingImage || (!text.trim() && !attachment && !archive && !documentFile)} onClick={() => send()} />}
         </div>
 
       </div>
@@ -514,6 +629,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     <span>{assistantName}</span>
   </>
   const navigationActions = <>
+          {!mobileVoice && <button type="button" aria-label={tr('语音通话','Voice call')} disabled={!ready || busy || !!pending || serverRunning} onClick={()=>{voice.stop();setCallOpen(true)}}><PhoneOutlined/></button>}
           {role === 'owner' && <button type="button" disabled={busy || serverRunning}
             onClick={openKnowledge}><span className={styles.navLabel}>{tr('知识库', 'Knowledge')}</span></button>}
           <button type="button" aria-expanded={controlsOpen} onClick={() => setControlsOpen(!controlsOpen)}><span className={styles.navLabel}>{tr('会话', 'Chat options')}</span></button>
