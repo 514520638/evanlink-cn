@@ -4,7 +4,7 @@ import { ArrowLeftOutlined, CloudUploadOutlined, DownloadOutlined, FileTextOutli
 import { archiveFields } from './archiveIntent'
 import styles from './PolicyPanel.module.css'
 
-type Policy = { validity?:string; updated_at?:string; effective_on?:string; expires_on?:string; insurer?:string; category?:string; id: string; name: string; title: string; state: string; note: string }
+type Policy = { visibility?:"private"|"public"; validity?:string; updated_at?:string; effective_on?:string; expires_on?:string; insurer?:string; category?:string; id: string; name: string; title: string; state: string; note: string }
 type Preview = { count: number; sample: [string, string][] }
 type Filter = 'all' | 'draft' | 'confirmed'
 const base = '/agent-api/policies'
@@ -102,7 +102,7 @@ export function PolicyPanel({ onSelect, pendingFile, onState, onSaved }: { onSel
             if(imported.duplicate){const existing=(await refresh()).find(p=>p.id===id);if(existing){review(existing);info('该原件已存在，请核对已有记录后再修改。');return false}}
             edit({...editing,id})
           }
-          await request('/'+id+'/confirm','POST',JSON.stringify({title:editing.title,note:editing.note,category:editing.category||'其他',effective_on:editing.effective_on||null,expires_on:editing.expires_on||null,insurer:editing.insurer||null}))
+          await request('/'+id+'/confirm','POST',JSON.stringify({visibility:editing.visibility||"private",title:editing.title,note:editing.note,category:editing.category||'其他',effective_on:editing.effective_on||null,expires_on:editing.expires_on||null,insurer:editing.insurer||null}))
           return true
         })()
         if(!confirmed)return
@@ -116,6 +116,7 @@ export function PolicyPanel({ onSelect, pendingFile, onState, onSaved }: { onSel
       {editing.id && <a className={styles.source} href={base+'/'+editing.id+'/view'} target="_blank" rel="noreferrer"><FileTextOutlined/>在线查看 · {editing.name}</a>}
       {notices}
       <label>文档名称<Input value={editing.title} maxLength={200} onChange={e=>edit({...editing,title:e.target.value})}/></label>
+      <label>问答可见范围<select value={editing.visibility || 'private'} onChange={e=>edit({...editing,visibility:e.target.value as 'private'|'public'})}><option value="private">私密 · 仅本人问答</option><option value="public">公开 · 可用于访客问答</option></select></label>
       <label>档案分类<select value={editing.category||'其他'} onChange={e=>edit({...editing,category:e.target.value})}>{['保险','合同','证书','其他'].map(x=><option key={x}>{x}</option>)}</select></label>
       <div className={styles.dates}>{(['effective_on','expires_on'] as const).map((field,i)=><label key={field}>{i?'到期日期':'生效日期'}<input type="date" min={i?editing.effective_on:undefined} value={editing[field]||''} onChange={e=>edit({...editing,[field]:e.target.value})}/></label>)}</div>
       {editing.category==='保险'&&<label>保险人（承保机构）<Input maxLength={200} value={editing.insurer||''} onChange={e=>edit({...editing,insurer:e.target.value})}/></label>}
@@ -128,7 +129,7 @@ export function PolicyPanel({ onSelect, pendingFile, onState, onSaved }: { onSel
           : <p>未提取到文字。请对照原件，在下方填写需要用于咨询的关键信息。</p> : failure ? <p>请以下载的原件为准。</p> : <Spin size="small"/>}</section>}
       <label>补充内容<Input.TextArea rows={4} maxLength={20000} value={editing.note} placeholder="例如：毕业院校、合同生效时间或附加险条款。"
         onChange={e=>edit({...editing,note:e.target.value})}/></label>
-      <p className={styles.privacy}><LockOutlined/> 确认后，相关摘录可发送给聊天模型，供本人咨询时匹配。</p>
+      <p className={styles.privacy}><LockOutlined/> {editing.visibility==='public'?'保存后，访客可通过问答获得这份档案的相关原文摘录和补充内容。':'仅本人可通过问答检索这份档案。'}</p>
     </section> : <section className={styles.sheet}>
       <h2>个人档案</h2>
       <p className={styles.intro}>保存证书、合同、保单等个人文档。核对后，小磊可以结合档案回答你的问题。</p>
@@ -146,7 +147,7 @@ export function PolicyPanel({ onSelect, pendingFile, onState, onSaved }: { onSel
         onClick={()=>setFilter(key)}>{label} <small>{key==='all'?items.length:items.filter(p=>p.state===key).length}</small></button>)}</div>
       {loading ? <Spin/> : visible.length ? <ul className={styles.list}>{visible.map(p=><li key={p.id}>
         <button className={styles.record} onClick={()=>review(p)}><FileTextOutlined/><span><strong>{p.title}</strong><small>{p.category||'未分类'} · {p.name}</small><small>更新 {p.updated_at?.slice(0,10)||'日期未知'} · {p.expires_on ? p.expires_on+' 到期':'未设到期日'}{p.validity==='已过期'||p.validity==='未生效'?' · '+p.validity:''}</small></span>
-          <em>{p.state==='confirmed'?'已确认':'待核对'}</em></button>
+          <em>{p.state==='confirmed'?'已确认':'待核对'} · {p.visibility==='public'?'公开':'私密'}</em></button>
         <div className={styles.rowActions}>{p.state==='confirmed' && <Button type="primary" size="small" onClick={()=>onSelect({id:p.id,title:p.title})}>带入聊天</Button>}<a href={base+'/'+p.id+'/view'} target="_blank" rel="noreferrer">在线查看</a><a href={base+'/'+p.id+'/original'} download><DownloadOutlined/> 下载原件</a>
           <Popconfirm title="删除这份原件和档案索引？" okText="删除" cancelText="保留" onConfirm={()=>run(async()=>{
             await request('/'+p.id,'DELETE');await refresh();info('已删除原件和索引。')
