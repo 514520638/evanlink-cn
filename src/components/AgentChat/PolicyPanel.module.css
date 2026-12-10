@@ -62,3 +62,13 @@
 .libraryTitle button:disabled {opacity:.55;cursor:wait;}
 .libraryTitle button:hover:not(:disabled) {background:var(--policy-wash);}
 .libraryTitle button:focus-visible {outline:2px solid var(--policy-accent);}
+.reader {min-width:0;border:1px solid var(--policy-line);border-radius:12px;overflow:hidden}
+.reader header,.reader nav {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px}
+.reader header {border-bottom:1px solid var(--policy-line)}
+.reader header a {font-size:13px;color:var(--policy-accent)}
+.reader nav {background:var(--policy-wash)}
+.reader select {min-width:0;max-width:50%;color:inherit;background:var(--policy-wash);border:0}
+.reader article {max-height:48vh;overflow:auto;padding:18px;line-height:1.85;font-size:15px}
+.reader article p {white-space:pre-line;overflow-wrap:anywhere;margin:0 0 .85em}
+.reader pre {white-space:pre;overflow:auto;font:14px/1.7 monospace;margin:0 0 1em}
+.reader>p,.reader>button {margin:12px 16px}

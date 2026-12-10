@@ -46,6 +46,7 @@ export interface MemoryWriteReceipt {
   publication_status: 'draft' | 'published' | 'archived'
 }
 export interface Conversation {
+  partial_length?: number
   conversation_id: string
   messages: { role: 'user' | 'assistant'; content: string }[]
   pending: PendingApproval | null
@@ -130,7 +131,7 @@ export const agentApi = {
   renameConversation: async (id: string, title: string) => { await request(`/conversations/${encodeURIComponent(id)}`, 'PATCH', { title }) },
   createConversation: async (): Promise<{ conversation_id: string }> => (await request('/conversations', 'POST')).json(),
   conversations: async (): Promise<{ items: { conversation_id: string; message_count: number; title?: string | null }[] }> => (await request('/conversations')).json(),
-  conversationStatus: async (id: string, signal: AbortSignal): Promise<Pick<Conversation, 'running' | 'operation'>> =>
+  conversationStatus: async (id: string, signal: AbortSignal): Promise<Pick<Conversation, 'running' | 'operation' | 'partial_length'>> =>
     (await request(`/conversations/${encodeURIComponent(id)}/status`, 'GET', undefined, signal)).json(),
   conversation: async (id: string): Promise<Conversation> => (await request(`/conversations/${encodeURIComponent(id)}`)).json(),
   clear: async (id: string) => { await request(`/conversations/${encodeURIComponent(id)}/messages`, 'DELETE') },

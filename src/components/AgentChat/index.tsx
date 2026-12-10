@@ -123,8 +123,8 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     return () => window.removeEventListener('beforeunload', warn)
   }, [draftDirty])
   const revision = useRef('')
-  const versionOf = (state: Pick<Conversation, 'operation' | 'running'>) =>
-    [state.operation?.id, state.operation?.status, state.running].join(':')
+  const versionOf = (state: Pick<Conversation, 'operation' | 'running' | 'partial_length'>) =>
+    [state.operation?.id, state.operation?.status, state.running, state.partial_length].join(':')
   useEffect(() => {
     if (!open || !ready || !conversationId) return
     const controller = new AbortController()
@@ -190,6 +190,11 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     revision.current = versionOf(result)
     setConversationId(value); rememberId(value)
     const restored = result.messages.filter(message => message.content || message.role === 'user').map(message => ({ ...message, id: id() }))
+    if (result.running && result.operation?.status === 'running') {
+      const op = result.operation
+      if (op.prompt) restored.push({id:op.id+'-question',role:'user',content:op.prompt})
+      if (op.partial) restored.push({id:op.id+'-partial',role:'assistant',content:op.partial})
+    }
     if (result.pending?.user_message) restored.push({ id: `pending-${result.pending.approval_id}`, role: 'user', content: result.pending.user_message })
     setInterrupted(result.operation?.status === 'interrupted' ? result.operation : null)
     setMessages(restored)

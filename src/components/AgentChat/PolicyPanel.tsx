@@ -5,7 +5,8 @@ import { archiveFields } from './archiveIntent'
 import styles from './PolicyPanel.module.css'
 
 type Policy = { visibility?:"private"|"public"; validity?:string; updated_at?:string; effective_on?:string; expires_on?:string; insurer?:string; category?:string; id: string; name: string; title: string; state: string; note: string }
-type Preview = { count: number; sample: [string, string][] }
+type Preview = { section:number; current:[string,string]|null; locations:string[]; unread:string[]; count: number; sample: [string, string][] }
+type Wiki = Record<string,{id:string;policy:string;summary:string;source:string;excerpt:string}[]>
 type Filter = 'all' | 'draft' | 'confirmed'
 const base = '/agent-api/policies'
 export const formats = '.pdf,.docx,.xlsx,.xls,.pptx,.odt,.ods,.odp,.txt,.md,.csv,.tsv,.doc,.ppt,.rtf,.png,.jpg,.jpeg,.webp,.heic,.heif'
@@ -22,6 +23,24 @@ async function request<T>(path: string, method = 'GET', body?: BodyInit, signal?
   return data as T
 }
 
+/** 将条款、正文和对齐的表格行分别排版，保留原文数字、顺序和列间距。 */
+function DocumentText({text}: {text:string}) {
+  const blocks: {kind:'prose'|'table'|'heading'; lines:string[]}[] = []
+  let separate = true
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line) { separate = true; continue }
+    const kind = /\S(?: {3,}|\t+)\S/.test(line) ? 'table' :
+      /^(?:第[一二三四五六七八九十百零〇\d]+[章节条]|责任免除|保险责任|释义)/.test(line) && line.length < 36 ? 'heading' : 'prose'
+    const last = blocks[blocks.length-1]
+    if (separate || !last || last.kind !== kind || kind === 'heading') blocks.push({kind,lines:[kind==='table'?raw:line]})
+    else last.lines.push(kind==='table'?raw:line)
+    separate = false
+  }
+  return <>{blocks.map((block,i)=>block.kind==='table' ? <pre key={i}>{block.lines.join('\n')}</pre> :
+    block.kind==='heading' ? <h4 key={i}>{block.lines[0]}</h4> : <p key={i}>{block.lines.join('\n')}</p>)}</>
+}
+
 export function PolicyPanel({ onSelect, pendingFile, onState, onSaved }: { onSelect: (doc: {id:string; title:string}) => void; pendingFile?:{file:File;message:string};onState:(dirty:boolean,busy:boolean)=>void;onSaved?:(title:string)=>void }) {
   const [items, setItems] = useState<Policy[]>([])
   const [editing, edit] = useState<Policy|undefined>(()=>pendingFile?{id:'',name:pendingFile.file.name,state:'draft',...archiveFields(pendingFile.message,pendingFile.file.name)}:undefined)
@@ -30,7 +49,17 @@ export function PolicyPanel({ onSelect, pendingFile, onState, onSaved }: { onSel
   const [loading, setLoading] = useState(true)
   const [notice, info] = useState('')
   const [failure, fail] = useState('')
+  const [section,setSection] = useState(0)
   const [preview, setPreview] = useState<Preview>()
+  const [wiki,setWiki] = useState<Wiki>()
+  const [wikiOpen,setWikiOpen] = useState(false)
+  useEffect(()=>{
+    if (!wikiOpen) return
+    const controller=new AbortController()
+    request<{topics:Wiki}>('/wiki','GET',undefined,controller.signal).then(result=>setWiki(result.topics))
+      .catch(error=>{if(!controller.signal.aborted)fail(error.message)})
+    return ()=>controller.abort()
+  },[wikiOpen,items])
   const lock = useRef(false)
   const [modal, holder] = Modal.useModal()
   const original = items.find(p => p.id === editing?.id)
@@ -48,10 +77,11 @@ export function PolicyPanel({ onSelect, pendingFile, onState, onSaved }: { onSel
   useEffect(() => {
     if (!editing?.id) return
     const abort = new AbortController()
-    request<Preview>('/' + editing.id + '/preview', 'GET', undefined, abort.signal).then(setPreview)
+    setPreview(undefined)
+    request<Preview>('/' + editing.id + '/preview?section='+section, 'GET', undefined, abort.signal).then(setPreview)
       .catch(() => { if (!abort.signal.aborted) fail('文档摘录读取失败，请下载原件核对。') })
     return () => abort.abort()
-  }, [editing?.id])
+  }, [editing?.id,section])
 
   function leave(next: () => void) {
     if (lock.current) return
@@ -72,7 +102,7 @@ export function PolicyPanel({ onSelect, pendingFile, onState, onSaved }: { onSel
     return rows
   }
   function review(policy: Policy) {
-    setPreview(undefined); edit({...policy}); fail(''); info('')
+    setSection(0); setPreview(undefined); edit({...policy}); fail(''); info('')
   }
   async function upload(file: File) {
     const result = await request<{id:string;duplicate:boolean;recognized:boolean;readable:boolean}>('?name='+encodeURIComponent(file.name),'POST',file)
@@ -120,19 +150,38 @@ export function PolicyPanel({ onSelect, pendingFile, onState, onSaved }: { onSel
       <label>档案分类<select value={editing.category||'其他'} onChange={e=>edit({...editing,category:e.target.value})}>{['保险','合同','证书','其他'].map(x=><option key={x}>{x}</option>)}</select></label>
       <div className={styles.dates}>{(['effective_on','expires_on'] as const).map((field,i)=><label key={field}>{i?'到期日期':'生效日期'}<input type="date" min={i?editing.effective_on:undefined} value={editing[field]||''} onChange={e=>edit({...editing,[field]:e.target.value})}/></label>)}</div>
       {editing.category==='保险'&&<label>保险人（承保机构）<Input maxLength={200} value={editing.insurer||''} onChange={e=>edit({...editing,insurer:e.target.value})}/></label>}
-      {editing.id && <section className={styles.excerpts}><h3>原件摘录</h3>
-        {preview?.count===0 && /\.pdf$/i.test(editing.name) && <Button loading={busy} onClick={()=>void run(async()=>{
-          const data=await request<Preview>('/'+editing.id+'/reindex','POST')
-          setPreview(data);info('原件文字已重新识别，可核对页码和摘录。')
-        })}>重新识别扫描页</Button>}
-        {preview ? preview.sample.length ? preview.sample.map(([loc,text],i)=><blockquote key={i}><small>{loc}</small>{text}</blockquote>)
-          : <p>未提取到文字。请对照原件，在下方填写需要用于咨询的关键信息。</p> : failure ? <p>请以下载的原件为准。</p> : <Spin size="small"/>}</section>}
+      {editing.id && <section className={styles.reader} aria-label="原件文字">
+        <header><h3>原件文字</h3>{preview?.current && <a href={base+'/'+editing.id+'/view'+(/第(\d+)页/.test(preview.current[0])?'#page='+preview.current[0].match(/第(\d+)页/)?.[1]:'')} target="_blank" rel="noreferrer">对照原件 ↗</a>}</header>
+        {!preview ? <p role="status">{failure || '正在读取原文…'}</p> : <>
+          {preview.locations?.length > 0 && <nav aria-label="原文位置">
+            <Button disabled={section===0} onClick={()=>setSection(section-1)}>上一处</Button>
+            <select aria-label="跳转到原文位置" value={preview.section} onChange={e=>setSection(Number(e.target.value))}>
+              {preview.locations.map((loc,i)=><option key={i} value={i}>{loc} · {i+1}/{preview.count}</option>)}
+            </select>
+            <Button disabled={section>=preview.count-1} onClick={()=>setSection(section+1)}>下一处</Button>
+          </nav>}
+          {preview.current?.[1] ? <article key={section}><DocumentText text={preview.current[1]}/></article>
+            : !preview.locations && preview.sample.length ? <article>{preview.sample.map(([loc,text],i)=><p key={i}><strong>{loc}</strong><br/>{text}</p>)}</article> : <p>此处未提取到可读文字，请对照原件。</p>}
+          {!!preview.unread?.length && <p>需核对原件：{preview.unread.join('、')}</p>}
+          {/\.pdf$/i.test(editing.name) && <Button loading={busy} onClick={()=>void run(async()=>{
+            const data=await request<Preview>('/'+editing.id+'/reindex','POST')
+            setSection(0);setPreview(data);info('已重新提取原件文字。')
+          })}>重新识别 PDF</Button>}
+        </>}
+      </section>}
       <label>补充内容<Input.TextArea rows={4} maxLength={20000} value={editing.note} placeholder="例如：毕业院校、合同生效时间或附加险条款。"
         onChange={e=>edit({...editing,note:e.target.value})}/></label>
       <p className={styles.privacy}><LockOutlined/> {editing.visibility==='public'?'保存后，访客可通过问答获得这份档案的相关原文摘录和补充内容。':'仅本人可通过问答检索这份档案。'}</p>
     </section> : <section className={styles.sheet}>
       <h2>个人档案</h2>
       <p className={styles.intro}>保存证书、合同、保单等个人文档。核对后，小磊可以结合档案回答你的问题。</p>
+      <details className={styles.help} onToggle={e=>{setWiki(undefined);setWikiOpen(e.currentTarget.open)}}>
+        <summary>档案 Wiki · 按主题查看</summary>
+        {wikiOpen && (!wiki ? <p>正在读取主题…</p> : Object.keys(wiki).length===0 ? <p>暂无主题。已确认的档案将在后台整理，稍后重新展开查看。</p> :
+          Object.entries(wiki).map(([name,cards])=><details key={name}><summary>{name} · {new Set(cards.map(c=>c.id)).size} 份档案</summary>
+            {cards.map((card,i)=><blockquote key={i}><strong>{card.summary}</strong><p>{card.excerpt}</p>
+              <a href={base+'/'+card.id+'/view'+(/第(\d+)页/.test(card.source)?'#page='+card.source.match(/第(\d+)页/)?.[1]:'')} target="_blank" rel="noreferrer">{card.policy} · {card.source}</a></blockquote>)}</details>))}
+      </details>
       <Upload.Dragger accept={formats} disabled={busy || loading} showUploadList={false} beforeUpload={file=>{void run(()=>upload(file));return false}}>
         {busy?<Spin/>:<CloudUploadOutlined className={styles.uploadIcon}/>}
         <strong>{busy?'正在处理原件…':'上传文档'}</strong><span>点击选择或拖入文件</span>
