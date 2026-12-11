@@ -26,8 +26,8 @@ import LibraryDrawer from './LibraryDrawer'
 type Message = { id: string; role: 'user' | 'assistant'; content: string; deltaEnds?: number[] }
 const STORAGE = 'evan-agent-conversation'
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
-const savedId = () => { try { return sessionStorage.getItem(STORAGE) } catch { return null } }
-const rememberId = (value: string) => { try { sessionStorage.setItem(STORAGE, value) } catch { /* 无存储权限仍可聊天 */ } }
+const savedId = () => { try { return sessionStorage.getItem(STORAGE) || localStorage.getItem(STORAGE) } catch { return null } }
+const rememberId = (value: string) => { try { sessionStorage.setItem(STORAGE, value); localStorage.setItem(STORAGE,value) } catch { /* 无存储权限仍可聊天 */ } }
 
 /** 用折起的蓝色信笺标记数字分身；小尺寸用于回复签名。 */
 function SignalMark() {
@@ -87,6 +87,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [confirmed, setConfirmed] = useState(false)
   const [draftDirty, setDraftDirty] = useState(false)
+  const [restoredPhase,setRestoredPhase] = useState<NonNullable<Conversation['operation']>['phase']>()
   const [serverRunning, setServerRunning] = useState(false)
   const [mobileVoice, setMobileVoice] = useState(() => window.matchMedia('(max-width: 767px)').matches)
   const [callOpen,setCallOpen] = useState(false)
@@ -124,7 +125,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
   }, [draftDirty])
   const revision = useRef('')
   const versionOf = (state: Pick<Conversation, 'operation' | 'running' | 'partial_length'>) =>
-    [state.operation?.id, state.operation?.status, state.running, state.partial_length].join(':')
+    [state.operation?.id, state.operation?.status, state.operation?.phase, state.running, state.partial_length].join(':')
   useEffect(() => {
     if (!open || !ready || !conversationId) return
     const controller = new AbortController()
@@ -199,13 +200,10 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     setInterrupted(result.operation?.status === 'interrupted' ? result.operation : null)
     setMessages(restored)
     setReview(result.pending)
+    setRestoredPhase(result.operation?.phase ?? (result.operation?.partial ? 'writing' : 'waiting'))
     setServerRunning(result.running)
     if (result.operation?.writes.length) {
       setNotice(tr('最近一次执行的数据库回执：', 'Latest database receipt: ') + result.operation.writes.map(item => `${item.id} · ${item.visibility}/${item.publication_status}`).join('；'))
-    } else if (result.running) {
-      setNotice(tr('服务端仍在处理上一轮，正在核对状态，请勿重复提交。', 'The previous request is still running. Checking its status; do not resubmit.'))
-    } else if (result.operation?.status === 'interrupted') {
-      setNotice('')
     } else { setNotice('') }
     follow.current = true;setAwayFromLatest(false)
   }
@@ -255,7 +253,9 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
     let assistantId = ''
     const onEvent = (event: AgentEvent) => {
       if (!alive.current) return
-      if (event.type === 'image_status') {
+      if (event.type === 'preparing_status') {
+        setPhase('waiting')
+      } else if (event.type === 'image_status') {
         setPhase(event.action === 'generate_image' ? 'generating' : 'analyzing')
       } else if (event.type === 'search_status') {
         setPhase('searching')
@@ -471,6 +471,7 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
   const inputField = <Input.TextArea aria-label={tr('输入消息', 'Message')} placeholder={pending ? tr('请先处理待确认事项', 'Please review the pending changes') : mobileVoice ? tr('轻点打字，长按说话…', 'Tap to type, hold to talk…') : tr('问问我的经历、项目，或聊点别的…', 'Ask about my experience, projects, or anything else…')}
           autoSize={{ minRows: 1, maxRows: 5 }} value={text} disabled={!ready || busy || serverRunning || !!pending} onChange={event => setText(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && !window.matchMedia('(pointer: coarse)').matches && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); send() } }} />
+  const activityPhase = serverRunning ? restoredPhase ?? 'waiting' : phase
   const chatBody = <>
       {manager}
       {open && ready && callOpen && <VoiceCall chat={conversationId} name={role==='owner'?'小磊':'Evan'} english={language !== 'zh'} close={()=>{setCallOpen(false);void loadConversation(conversationId).catch(fail)}} refresh={()=>void loadConversation(conversationId).catch(fail)}/>}
@@ -511,10 +512,10 @@ export default function AgentChat({ standalone = false, initialOpen = false }: {
               : <><small>{tr('请先核对已执行的操作；涉及附件时请重新选择。','Check completed actions and reselect any attachments.')}</small><br/><button disabled={busy || serverRunning} onClick={()=>setText(interrupted.prompt || '')}>{tr('复制到输入框','Copy to composer')}</button></>)}
           </section>}
         </div>
-        {(['waiting', 'searching', 'analyzing', 'generating'].includes(phase)) && <div className={styles.activity} role="status">
-          {phase === 'searching' ? <span className={styles.scan} aria-hidden="true"><GlobalOutlined /></span>
+        {(['waiting', 'searching', 'analyzing', 'generating'].includes(activityPhase)) && <div className={styles.activity} role="status">
+          {activityPhase === 'searching' ? <span className={styles.scan} aria-hidden="true"><GlobalOutlined /></span>
             : <span className={styles.wave} aria-hidden="true"><i /><i /><i /><i /><i /></span>}
-          {phase === 'generating' ? tr('正在生成图片…', 'Generating an image…') : phase === 'analyzing' ? tr('正在识别图片…', 'Reading the image…') : phase === 'searching' ? tr('正在联网查找资料', 'Searching the web') : tr('正在整理回答', 'Preparing a reply')}
+          {activityPhase === 'generating' ? tr('正在生成图片…', 'Generating an image…') : activityPhase === 'analyzing' ? tr('正在识别图片…', 'Reading the image…') : activityPhase === 'searching' ? tr('正在联网查找资料', 'Searching the web') : tr('正在整理回答', 'Preparing a reply')}
         </div>}
         {pending && role === 'owner' && <section className={styles.review} aria-label={tr('长期记忆审批', 'Memory review')}>
           <h2>{tr('确认这次记忆', 'Review this memory')}</h2>

@@ -27,6 +27,7 @@ export interface PendingApproval {
   review_configs: { action_name: string; allowed_decisions: string[] }[]
 }
 export type AgentEvent =
+  | { type: 'preparing_status' }
   | { type: 'image_status'; action: 'analyze_image' | 'generate_image' }
   | { type: 'search_status'; message: string }
   | { type: 'message_start' }
@@ -51,7 +52,7 @@ export interface Conversation {
   messages: { role: 'user' | 'assistant'; content: string }[]
   pending: PendingApproval | null
   running: boolean
-  operation: { id: string; prompt?: string; partial?: string; retryable?: boolean; status: 'running' | 'completed' | 'interrupted' | 'awaiting_review' | 'cancelled'; writes: MemoryWriteReceipt[] } | null
+  operation: { id: string; phase?: 'waiting'|'searching'|'writing'|'analyzing'|'generating'; prompt?: string; partial?: string; retryable?: boolean; status: 'running' | 'completed' | 'interrupted' | 'awaiting_review' | 'cancelled'; writes: MemoryWriteReceipt[] } | null
 }
 
 export class AgentApiError extends Error {
